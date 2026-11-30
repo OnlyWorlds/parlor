@@ -10,6 +10,8 @@ import { hostFor } from './host.mjs';
 const DIST = process.env.DIST ?? 'dist';
 // SHOTS=<dir> keeps a picture of the card at a few steps, for a person's look.
 const SHOTS = process.env.SHOTS ?? null;
+// VIEW=1440x900 takes the desk walk at another window (a reader's frame).
+const VIEW = process.env.VIEW ? process.env.VIEW.split('x').map(Number) : null;
 const PROD = 'https://parlor.onlyworlds.com';
 const only = process.argv[2];
 const phone = process.argv.includes('phone');
@@ -64,7 +66,7 @@ function world(o = {}) {
 
 async function walk(engine, tag) {
   const browser = await engine.launch();
-  const desc = phone ? (tag.startsWith('chromium') ? devices['Pixel 7'] : { viewport: { width: 390, height: 844 } }) : { viewport: { width: 1280, height: 860 } };
+  const desc = phone ? (tag.startsWith('chromium') ? devices['Pixel 7'] : { viewport: { width: 390, height: 844 } }) : { viewport: VIEW ? { width: VIEW[0], height: VIEW[1] } : { width: 1280, height: 860 } };
   const ctx = await browser.newContext(desc);
   const page = await ctx.newPage();
   const errors = [];
