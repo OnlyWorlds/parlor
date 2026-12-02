@@ -18,7 +18,12 @@ const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '
 createServer((req, res) => {
   const path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^([/\\])+/, '');
   let file = join(root, path || 'index.html');
-  if (!file.startsWith(normalize(root)) || !existsSync(file) || statSync(file).isDirectory()) file = join(root, 'index.html');
-  res.writeHead(200, { ...headers, 'Content-Type': types[extname(file)] ?? 'application/octet-stream' });
+  let status = 200;
+  if (!file.startsWith(normalize(root)) || !existsSync(file) || statSync(file).isDirectory()) {
+    // As Pages: a path with no file answers 404.html with a 404 when the build has one.
+    if (path && existsSync(join(root, '404.html'))) { file = join(root, '404.html'); status = 404; }
+    else file = join(root, 'index.html');
+  }
+  res.writeHead(status, { ...headers, 'Content-Type': types[extname(file)] ?? 'application/octet-stream' });
   res.end(readFileSync(file));
 }).listen(port, () => console.log(`serving ${root} under its _headers on ${port}: ${headers['Content-Security-Policy']}`));

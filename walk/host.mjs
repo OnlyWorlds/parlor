@@ -32,8 +32,14 @@ export function hostFor(dist) {
   return { headersFor, serve(pathname) {
     let target = pathname;
     for (const [from, to, status] of rewrites) if (status === '200' && from === pathname) target = to;
-    let file = join(dist, normalize(decodeURIComponent(target)).replace(/^([/\\])+/, '') || 'index.html');
-    if (!existsSync(file) || statSync(file).isDirectory()) file = join(dist, 'index.html');
-    return { status: 200, headers: { ...headersFor(pathname), 'Content-Type': types[extname(file)] ?? 'application/octet-stream' }, body: readFileSync(file) };
+    const asked = normalize(decodeURIComponent(target)).replace(/^([/\\])+/, '');
+    let file = join(dist, asked || 'index.html');
+    let status = 200;
+    // Pages: a path with no file answers the root's 404.html with a 404 when there is one, else the app's page.
+    if (!existsSync(file) || statSync(file).isDirectory()) {
+      if (asked && existsSync(join(dist, '404.html'))) { file = join(dist, '404.html'); status = 404; }
+      else file = join(dist, 'index.html');
+    }
+    return { status, headers: { ...headersFor(pathname), 'Content-Type': types[extname(file)] ?? 'application/octet-stream' }, body: readFileSync(file) };
   } };
 }
