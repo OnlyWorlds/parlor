@@ -160,7 +160,10 @@ export function worldsView(root: HTMLElement, onOpen: (w: AccountWorld) => void,
   // drawn before another tab kept a PIN never writes the old one back.
   let shownPin = session.pin;
   const savePin = () => {
-    session.setPin(pin.value);
+    if (!session.setPin(pin.value)) {
+      pinNote.textContent = 'Nothing was kept: this browser was signed out in another tab, or signed in there as someone else. Reload to see who is signed in here.';
+      return;
+    }
     shownPin = pin.value.trim();
     pinNote.textContent = pin.value ? 'Your PIN is kept in this browser.' : 'Writing in a world needs your account PIN, once.';
   };

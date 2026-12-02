@@ -193,6 +193,27 @@ describe('two tabs of one account', () => {
     }
   });
 
+  it('a store that refused one save is read again: the next change stores the copy, and another account or a sign-out elsewhere is followed', async () => {
+    store.delete(STORE);
+    const a = await tab();
+    const setItem = localStorage.setItem;
+    localStorage.setItem = () => { throw new Error('QuotaExceededError'); };
+    a.adopt(TOKEN, { id: 'acc-1', username: 'ada' });
+    localStorage.setItem = setItem;
+    // The store works again: the next change lands the copy, the key with it.
+    next = [write('a')];
+    await a.worldClient(world('w1'));
+    expect(kept()).toMatchObject({ token: TOKEN, accountId: 'acc-1', keys: { w1: write('a') } });
+    // Another account signs in elsewhere: a's Sign out leaves it.
+    const other = { token: 'ow_a_' + 'z'.repeat(40), login: 'bo', accountId: 'acc-2', keys: {} };
+    store.set(STORE, JSON.stringify(other));
+    next = [write('b')];
+    await expect(a.worldClient(world('w2'))).rejects.toThrow(/not signed in/);
+    expect(minted).toEqual([write('a')]);
+    a.signOut();
+    expect(kept()).toEqual(other);
+  });
+
   it('a key minted while another tab signs out is taken back, never left in memory', async () => {
     const a = await tab();
     const b = await tab();

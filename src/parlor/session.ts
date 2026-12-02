@@ -72,7 +72,6 @@ function dropSignInRecord(): void {
 
 /** The stored record; null when there is none; undefined when this browser's storage cannot be read or written. */
 function load(): Stored | null | undefined {
-  if (storeRefused) return undefined;
   let raw: string | null;
   try {
     raw = localStorage.getItem(STORE);
@@ -88,16 +87,27 @@ function load(): Stored | null | undefined {
   }
 }
 
-/** A save this browser refused (a full or write-refusing store): from then on the tab's own copy is the session. */
-let storeRefused = false;
+/**
+ * The last save was refused (a full or write-refusing store). While the store then holds no record, the
+ * tab's own copy is the session, and the next change tries to store it again; a save that lands clears it.
+ */
+let lastSaveFailed = false;
 
 function save(s: Stored | null): void {
   try {
     if (s) localStorage.setItem(STORE, JSON.stringify(s));
     else localStorage.removeItem(STORE);
+    lastSaveFailed = false;
   } catch {
     // A private window or a full store: the session lasts the tab.
-    storeRefused = true;
+    lastSaveFailed = true;
+  }
+}
+
+/** This tab's sign-in is no longer the browser's: signed out in another tab, or another account signed in there. */
+export class SignedOutElsewhere extends Error {
+  constructor() {
+    super('not signed in');
   }
 }
 
@@ -177,7 +187,7 @@ class Session {
   private refresh(): boolean {
     if (!this.s) return false;
     const stored = load();
-    if (stored === undefined) return true;
+    if (stored === undefined || (stored === null && lastSaveFailed)) return true;
     if (!stored || !sameAccount(stored, this.s)) return false;
     this.s = stored;
     return true;
@@ -192,8 +202,10 @@ class Session {
   private persist(change: (s: Stored) => void): boolean {
     if (!this.s) return false;
     const stored = load();
-    if (stored === undefined) {
+    if (stored === undefined || (stored === null && lastSaveFailed)) {
+      // The tab's own copy is the session: changed, and offered to the store again.
       change(this.s);
+      save(this.s);
       return true;
     }
     if (!stored || !sameAccount(stored, this.s)) return false;
@@ -248,9 +260,10 @@ class Session {
     dropSignInRecord();
   }
 
-  setPin(pin: string): void {
+  /** Keep the PIN; false when it was not kept (this tab's sign-in is no longer the browser's). */
+  setPin(pin: string): boolean {
     const p = pin.trim();
-    this.persist(s => { s.pin = p; });
+    return this.persist(s => { s.pin = p; });
   }
 
   /** Sign this tab out, and the browser with it while the stored record is this tab's account: one another tab signed in since is that tab's. */
@@ -317,7 +330,7 @@ class Session {
    * account that has since set its PIN, writes at its next open.
    */
   async worldClient(world: AccountWorld): Promise<OwV2Client> {
-    if (!this.refresh() || !this.s) throw new Error('not signed in');
+    if (!this.refresh() || !this.s) throw new SignedOutElsewhere();
     const id = world.id;
     let key: string | undefined = this.s.keys[id];
     this.readOnly.delete(id);
@@ -329,7 +342,7 @@ class Session {
         s.readKeys[id] = old;
         if (s.keys[id] === old) delete s.keys[id];
       });
-      if (!moved || !this.s) throw new Error('not signed in');
+      if (!moved || !this.s) throw new SignedOutElsewhere();
       key = undefined;
     }
     if (!key) {
@@ -350,7 +363,7 @@ class Session {
       }
       if (!key) {
         // The write mint awaited: another tab may have kept a read key since, or signed out.
-        if (!this.refresh() || !this.s) throw new Error('not signed in');
+        if (!this.refresh() || !this.s) throw new SignedOutElsewhere();
         key = this.s.readKeys?.[id];
         if (!key) key = this.keep(id, 'read', await this.mint(id, 'read'));
         this.readOnly.set(id, why);
@@ -406,7 +419,7 @@ class Session {
     });
     if (kept && !theirs) return minted.key;
     if (minted.token) void this.revokeQuietly(worldId, minted.id, minted.token);
-    if (!kept) throw new Error('not signed in');
+    if (!kept) throw new SignedOutElsewhere();
     return theirs!;
   }
 
