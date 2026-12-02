@@ -144,8 +144,53 @@ describe('two tabs of one account', () => {
     next = [write('a')];
     await expect(a.worldClient(world('w1'))).rejects.toThrow(/not signed in/);
     expect(minted).toEqual([]);
-    expect(a.signedIn).toBe(false);
     expect(store.has(STORE)).toBe(false);
+  });
+
+  it("a password sign-in keeps its token once, after the profile names the account: no record without an id in between", async () => {
+    const T2 = 'ow_a_' + 'p'.repeat(40);
+    const b = await tab();
+    next = [write('b')];
+    await b.worldClient(world('w1'));
+    const a = await tab();
+    const seen: Array<string | undefined> = [];
+    const before = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+      if (url.endsWith('/auth/login')) return json({ meta: { session_token: 'sess' } });
+      if (url.endsWith('/account/tokens') && init?.method === 'POST') return json({ token: T2, name: 'Parlor', last4: 'pppp' }, 201);
+      if (/\/account$/.test(url)) {
+        // b routes while a waits for the profile: the stored record is still the account's own.
+        seen.push((JSON.parse(store.get(STORE) ?? '{}') as { accountId?: string }).accountId);
+        return json({ id: 'acc-1', username: 'ada' });
+      }
+      if (/\/auth\//.test(url)) return new Response(null, { status: 204 });
+      return before(input, init);
+    }) as typeof fetch;
+    await a.signIn('ada', 'pw');
+    globalThis.fetch = before;
+    expect(seen).toEqual(['acc-1']);
+    expect(kept()).toMatchObject({ token: T2, accountId: 'acc-1', keys: { w1: write('b') } });
+    // b follows: same account, so its next open takes the new record and its key.
+    expect(await keyOf(b, 'w1')).toBe(write('b'));
+  });
+
+  it('a store that refuses writes keeps the tab signed in on its own copy', async () => {
+    store.delete(STORE);
+    const a = await tab();
+    const setItem = localStorage.setItem;
+    localStorage.setItem = () => { throw new Error('QuotaExceededError'); };
+    try {
+      a.adopt(TOKEN, { id: 'acc-1', username: 'ada' });
+      a.setPin('1234');
+      next = [write('a')];
+      expect(await keyOf(a, 'w1')).toBe(write('a'));
+      expect(a.signedIn).toBe(true);
+      expect(a.pin).toBe('1234');
+    } finally {
+      localStorage.setItem = setItem;
+    }
   });
 
   it('a key minted while another tab signs out is taken back, never left in memory', async () => {
@@ -187,6 +232,15 @@ describe('two tabs of one account', () => {
     expect(kept().keys.w1).toBe(write('k'));
     expect(b.signedIn).toBe(true);
     expect(a.signedIn).toBe(true);
+  });
+
+  it("a person's Sign out in a tab whose store moved to the same account's newer sign-in clears it", async () => {
+    const b = await tab();
+    const s = kept();
+    store.set(STORE, JSON.stringify({ ...s, token: 'ow_a_' + 'n'.repeat(40) }));
+    b.setPin('9999');
+    b.signOut();
+    expect(store.has(STORE)).toBe(false);
   });
 
   it('a PIN refused at an open is dropped only while it is still the one kept', async () => {

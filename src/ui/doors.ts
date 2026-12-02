@@ -156,10 +156,15 @@ export function worldsView(root: HTMLElement, onOpen: (w: AccountWorld) => void,
   const link = h('input', { id: 'invite', type: 'text', placeholder: 'https://www.onlyworlds.com/join#…' });
   const problem = h('p', { class: 'problem', role: 'alert', hidden: true });
 
+  // The PIN this page showed: a card press keeps the field only when the person changed it, so a page
+  // drawn before another tab kept a PIN never writes the old one back.
+  let shownPin = session.pin;
   const savePin = () => {
     session.setPin(pin.value);
+    shownPin = pin.value.trim();
     pinNote.textContent = pin.value ? 'Your PIN is kept in this browser.' : 'Writing in a world needs your account PIN, once.';
   };
+  const savePinIfChanged = () => { if (pin.value.trim() !== shownPin) savePin(); };
 
   const joinForm = h('form', {
     onsubmit: async (e: Event) => {
@@ -195,7 +200,7 @@ export function worldsView(root: HTMLElement, onOpen: (w: AccountWorld) => void,
       h('div', { class: 'btns' }, h('button', { class: 'btn quiet', type: 'button', onclick: () => { session.signOut(); location.hash = ''; location.reload(); } }, 'Sign out'))),
   ));
 
-  const cardFor = (w: AccountWorld) => h('li', null, h('button', { class: 'wcard', type: 'button', onclick: () => { savePin(); onOpen(w); } },
+  const cardFor = (w: AccountWorld) => h('li', null, h('button', { class: 'wcard', type: 'button', onclick: () => { savePinIfChanged(); onOpen(w); } },
     h('span', { class: 'wring', 'aria-hidden': 'true' }, initial(w.name || '?')),
     h('span', { class: 'wcard-body' },
       h('span', { class: 'wcard-name' }, w.name || 'Untitled'),

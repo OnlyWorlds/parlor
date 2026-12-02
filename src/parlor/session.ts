@@ -70,8 +70,9 @@ function dropSignInRecord(): void {
   } catch { /* no storage, no record */ }
 }
 
-/** The stored record; null when there is none; undefined when this browser's storage cannot be read. */
+/** The stored record; null when there is none; undefined when this browser's storage cannot be read or written. */
 function load(): Stored | null | undefined {
+  if (storeRefused) return undefined;
   let raw: string | null;
   try {
     raw = localStorage.getItem(STORE);
@@ -87,11 +88,17 @@ function load(): Stored | null | undefined {
   }
 }
 
+/** A save this browser refused (a full or write-refusing store): from then on the tab's own copy is the session. */
+let storeRefused = false;
+
 function save(s: Stored | null): void {
   try {
     if (s) localStorage.setItem(STORE, JSON.stringify(s));
     else localStorage.removeItem(STORE);
-  } catch { /* a private window: the session lasts the tab */ }
+  } catch {
+    // A private window or a full store: the session lasts the tab.
+    storeRefused = true;
+  }
 }
 
 /** Two records of one account: the id keel named when both have one, else the same token. */
@@ -163,22 +170,24 @@ class Session {
 
   /**
    * The stored record, when it is still this account's: another tab of this browser may have minted a
-   * key or set the PIN since this page read it. A record gone (signed out in another tab) or of another
-   * account signs this tab out too, here only, so it never mints or writes for a sign-in the person has
-   * left. Storage this browser cannot read keeps the tab's own copy.
+   * key or set the PIN since this page read it. True while this tab's sign-in is the browser's (or the
+   * browser's storage cannot be used, when the tab's own copy is the session); false when the record is
+   * gone (signed out in another tab) or another account's, and then this tab mints and writes nothing.
    */
-  private refresh(): void {
-    if (!this.s) return;
+  private refresh(): boolean {
+    if (!this.s) return false;
     const stored = load();
-    if (stored === undefined) return;
-    this.s = stored && sameAccount(stored, this.s) ? stored : null;
+    if (stored === undefined) return true;
+    if (!stored || !sameAccount(stored, this.s)) return false;
+    this.s = stored;
+    return true;
   }
 
   /**
    * Every change after a sign-in is made to the stored record as it is now, never by writing this page's
    * copy whole: a whole write drops what another tab added (a key it minted, left unrevoked and unfound)
-   * and puts back what it took out. A record gone or of another account is never written over: this tab
-   * is signed out instead (refresh) and the change is not made. False when it was not made.
+   * and puts back what it took out. A record gone or of another account is never written over, and the
+   * change is not made. False when it was not made.
    */
   private persist(change: (s: Stored) => void): boolean {
     if (!this.s) return false;
@@ -187,10 +196,7 @@ class Session {
       change(this.s);
       return true;
     }
-    if (!stored || !sameAccount(stored, this.s)) {
-      this.s = null;
-      return false;
-    }
+    if (!stored || !sameAccount(stored, this.s)) return false;
     change(stored);
     this.s = stored;
     save(stored);
@@ -202,7 +208,6 @@ class Session {
   }
 
   get signedIn(): boolean {
-    this.refresh();
     return !!this.s;
   }
 
@@ -221,13 +226,12 @@ class Session {
       password,
       tokenName: tokenName(),
     });
-    // The token is kept first; the password's answer names no account, keel's profile does, when it
-    // answers, and the keys and PIN from before are judged against it.
-    // The stored record first: another tab may have added keys since this page read it.
-    const before = load() ?? this.s;
-    this.adopt(signed.token, { username: id }, null);
+    // The password's answer names no account; keel's profile does, when it answers, and the keys and PIN
+    // the browser holds now are judged against it. The token is kept once, after the profile: a record
+    // with no account id in between would read to every other tab as another account.
     const who = await whoIs(signed.token);
-    if (who && this.s?.token === signed.token) this.adopt(signed.token, who, before);
+    if (who) this.adopt(signed.token, who);
+    else this.adopt(signed.token, { username: id }, null);
   }
 
   /**
@@ -313,8 +317,7 @@ class Session {
    * account that has since set its PIN, writes at its next open.
    */
   async worldClient(world: AccountWorld): Promise<OwV2Client> {
-    this.refresh();
-    if (!this.s) throw new Error('not signed in');
+    if (!this.refresh() || !this.s) throw new Error('not signed in');
     const id = world.id;
     let key: string | undefined = this.s.keys[id];
     this.readOnly.delete(id);
@@ -346,9 +349,8 @@ class Session {
         }
       }
       if (!key) {
-        // The write mint awaited: another tab may have kept a read key since.
-        this.refresh();
-        if (!this.s) throw new Error('not signed in');
+        // The write mint awaited: another tab may have kept a read key since, or signed out.
+        if (!this.refresh() || !this.s) throw new Error('not signed in');
         key = this.s.readKeys?.[id];
         if (!key) key = this.keep(id, 'read', await this.mint(id, 'read'));
         this.readOnly.set(id, why);
@@ -370,8 +372,10 @@ class Session {
    * for by it and taken back by the id keel names. A 4xx made nothing. No key this browser holds is ever
    * asked for: the lost answer's key never reached it.
    */
-  private async mint(worldId: string, scope: 'read' | 'write'): Promise<{ id: string; key: string }> {
+  private async mint(worldId: string, scope: 'read' | 'write'): Promise<{ id: string; key: string; token: string }> {
     const idempotencyKey = crypto.randomUUID();
+    // The token the mint goes out on (withAccount's client is made in this same tick): a take-back uses it.
+    const token = this.s?.token ?? '';
     let minted;
     try {
       minted = await this.withAccount(c => c.mintWorldKey(worldId, { scope, name: tokenName(), idempotencyKey }));
@@ -383,7 +387,7 @@ class Session {
       await this.takeBackLostMint(worldId, idempotencyKey);
       throw new Error('no key in the answer');
     }
-    return { id: minted.id, key: minted.key };
+    return { id: minted.id, key: minted.key, token };
   }
 
   /**
@@ -392,8 +396,7 @@ class Session {
    * back, so no key this browser minted is left unfound. A tab signed out meanwhile (in another tab)
    * keeps nothing: the key is taken back and the open fails as signed out.
    */
-  private keep(worldId: string, scope: 'read' | 'write', minted: { id: string; key: string }): string {
-    const token = this.s?.token;
+  private keep(worldId: string, scope: 'read' | 'write', minted: { id: string; key: string; token: string }): string {
     let theirs: string | undefined;
     const kept = this.persist(s => {
       const slot = scope === 'write' ? s.keys : (s.readKeys ??= {});
@@ -402,7 +405,7 @@ class Session {
       else slot[worldId] = minted.key;
     });
     if (kept && !theirs) return minted.key;
-    if (token) void this.revokeQuietly(worldId, minted.id, token);
+    if (minted.token) void this.revokeQuietly(worldId, minted.id, minted.token);
     if (!kept) throw new Error('not signed in');
     return theirs!;
   }
