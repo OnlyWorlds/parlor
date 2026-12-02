@@ -351,27 +351,6 @@ class Session {
     }
   }
 
-  /**
-   * A 401 at a room's open: was it the kept PIN, not the key? The key is asked again without the PIN; when
-   * keel takes it, the PIN is dropped and the key kept (true). Otherwise the key is what failed (false).
-   */
-  async pinRefused(worldId: string): Promise<boolean> {
-    const key = this.s?.keys[worldId];
-    if (!this.s || !key || !this.s.pin) return false;
-    try {
-      // 8 s at most: an answer that never comes is no proof the key works.
-      await Promise.race([
-        new OwV2Client({ apiKey: key, baseUrl: apiBase(), client: 'parlor' }).me(),
-        new Promise((_, no) => setTimeout(() => no(new Error('no answer')), 8000)),
-      ]);
-    } catch {
-      return false;
-    }
-    this.s.pin = '';
-    save(this.s);
-    return true;
-  }
-
   /** A key that stopped working (revoked, or the seat removed): forget it so the next open mints anew. */
   forgetKey(worldId: string): void {
     if (!this.s) return;

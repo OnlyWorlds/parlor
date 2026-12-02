@@ -23,7 +23,7 @@ const store = vi.hoisted(() => {
   return m;
 });
 
-import { session } from './session';
+import { session, pinWasRefused } from './session';
 import { problemLine } from './room';
 import { parseErrorEnvelope, type OwAccountWorld } from '@onlyworlds/sdk';
 
@@ -112,24 +112,17 @@ describe('the PIN asked of keel', () => {
     expect(await session.pinMatches('raised', '4826')).toBe(true);
     expect(sent.map(s => s.pin)).toEqual(['1111', '4826']);
   });
-  it('a 401 at open from a wrong kept PIN drops the PIN and keeps the key', async () => {
-    session.setPin('9999');
-    whoami('4826');
-    expect(await session.pinRefused('raised')).toBe(true);
-    expect(kept().keys.raised).toBe(MINTED_WRITE);
-    expect(session.pin).toBe('');
-    // No PIN kept now: nothing to blame on it.
-    expect(await session.pinRefused('raised')).toBe(false);
+  it("a 401 at open is the PIN's only when keel names it: the key is kept then, forgotten otherwise", () => {
+    const pinRefusal = parseErrorEnvelope(401, { error: { type: 'authentication_error', code: 'invalid_credentials', message: 'Incorrect PIN', param: 'API-Pin' } });
+    const deadKey = parseErrorEnvelope(401, { error: { type: 'authentication_error', code: 'invalid_credentials', message: 'x' } });
+    const revoked = parseErrorEnvelope(401, { error: { type: 'authentication_error', code: 'key_revoked', message: 'x' } });
+    expect(pinWasRefused(pinRefusal)).toBe(true);
+    expect(pinWasRefused(deadKey)).toBe(false);
+    expect(pinWasRefused(revoked)).toBe(false);
   });
   it('at the PIN box, a key keel refuses (the same code, no param) is not called a wrong PIN', async () => {
     globalThis.fetch = (async () => new Response(JSON.stringify({ error: { code: 'invalid_credentials', message: 'x' } }), { status: 401, headers: { 'Content-Type': 'application/json' } })) as typeof fetch;
     await expect(session.pinMatches('raised', '4826')).rejects.toMatchObject({ status: 401, param: null });
-  });
-  it('a key keel refuses without the PIN is the key, not the PIN', async () => {
-    session.setPin('4826');
-    whoami('4826', false);
-    expect(await session.pinRefused('raised')).toBe(false);
-    expect(session.pin).toBe('4826');
   });
 });
 

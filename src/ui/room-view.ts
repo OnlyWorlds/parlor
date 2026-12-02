@@ -152,7 +152,15 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
 
   // -------------------------------------------------- the composer (built once)
   const text = h('textarea', { rows: 1, 'aria-label': 'Write a line', placeholder: 'Write a line' });
-  text.value = takeDraft(room.world.id) ?? '';
+  // A line typed before the PIN was kept comes back into a room that writes, said once; a room that reads
+  // only leaves it waiting in this tab for an open that writes.
+  if (room.canWrite) {
+    const back = takeDraft(room.world.id);
+    if (back) {
+      text.value = back;
+      notice('Your line is back in the box. What it answered, its room and its files did not come along: choose them again before you send.');
+    }
+  }
   const sendBtn = h('button', { class: 'btn std', type: 'submit' }, 'Send');
   // Files picked for the next line: shown as chips until Send, then they go with the line.
   let picked: File[] = [];
