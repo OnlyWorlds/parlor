@@ -196,7 +196,7 @@ async function openRoom(worldId: string, overtaken: () => boolean, work: string 
     // A wrong kept PIN is refused at the open's whoami too. keel checks the key before the PIN, so a refusal
     // that names the PIN proves the key works: the PIN is dropped (the room asks for it again) and the key kept.
     const pinWrong = pinWasRefused(err);
-    if (pinWrong) session.setPin('');
+    if (pinWrong) session.dropRefusedPin(worldId);
     else if (e.status === 401) session.forgetKey(worldId);
     if (overtaken()) return;
     clear(root, h('div', { class: 'center' }, h('div', { class: 'land' },

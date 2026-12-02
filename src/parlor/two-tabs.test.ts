@@ -55,7 +55,7 @@ beforeEach(() => {
 });
 
 const world = (id: string) => ({ id, role: 'collaborator', member_role: 'contributor' }) as unknown as OwAccountWorld;
-const kept = () => JSON.parse(store.get(STORE) ?? 'null') as { pin?: string; keys: Record<string, string>; readKeys?: Record<string, string> };
+const kept = () => JSON.parse(store.get(STORE) ?? 'null') as { token: string; pin?: string; keys: Record<string, string>; readKeys?: Record<string, string> };
 const keyOf = async (s: Session, id: string) => {
   let sent: string | null = null;
   const before = globalThis.fetch;
@@ -135,24 +135,73 @@ describe('two tabs of one account', () => {
     expect(kept().keys.w1).toBe(write('c'));
   });
 
-  it('a tab signed out elsewhere is never written back into the store', async () => {
+  it('a tab signed out elsewhere is signed out too: never written back, and it mints nothing', async () => {
     const a = await tab();
     const b = await tab();
     b.signOut();
     expect(store.has(STORE)).toBe(false);
     a.setPin('1111');
     next = [write('a')];
-    await a.worldClient(world('w1'));
+    await expect(a.worldClient(world('w1'))).rejects.toThrow(/not signed in/);
+    expect(minted).toEqual([]);
+    expect(a.signedIn).toBe(false);
     expect(store.has(STORE)).toBe(false);
   });
 
-  it("another account's record is never written over", async () => {
+  it('a key minted while another tab signs out is taken back, never left in memory', async () => {
     const a = await tab();
-    store.set(STORE, JSON.stringify({ token: 'ow_a_' + 'z'.repeat(40), login: 'bo', accountId: 'acc-2', keys: { w9: write('z') } }));
+    const b = await tab();
+    const before = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (/\/keys$/.test(String(input)) && init?.method === 'POST') b.signOut();
+      return before(input, init);
+    }) as typeof fetch;
+    next = [write('a')];
+    await expect(a.worldClient(world('w1'))).rejects.toThrow(/not signed in/);
+    await vi.waitFor(() => expect(revoked).toEqual(['id-' + write('a').slice(-4)]));
+    expect(store.has(STORE)).toBe(false);
+  });
+
+  it("another account's record is never written over, and this tab is signed out", async () => {
+    const a = await tab();
+    const other = { token: 'ow_a_' + 'z'.repeat(40), login: 'bo', accountId: 'acc-2', keys: { w9: write('z') } };
+    store.set(STORE, JSON.stringify(other));
     a.setPin('1111');
     next = [write('a')];
+    await expect(a.worldClient(world('w1'))).rejects.toThrow(/not signed in/);
+    expect(kept()).toEqual(other);
+    // Its Sign out leaves the other account's record alone.
+    a.signOut();
+    expect(kept()).toEqual(other);
+  });
+
+  it('a sign-out after a refused token keeps a newer sign-in of the same account', async () => {
+    const a = await tab();
+    const b = await tab();
+    // Another tab signed the same account in again: a new token, the keys kept.
+    const s = kept();
+    store.set(STORE, JSON.stringify({ ...s, token: 'ow_a_' + 'n'.repeat(40), keys: { w1: write('k') } }));
+    globalThis.fetch = (async () => new Response(JSON.stringify({ error: { code: 'invalid_credentials', message: 'x' } }), { status: 401, headers: { 'Content-Type': 'application/json' } })) as typeof fetch;
+    await expect(b.worlds()).rejects.toBeTruthy();
+    expect(kept().token).toBe('ow_a_' + 'n'.repeat(40));
+    expect(kept().keys.w1).toBe(write('k'));
+    expect(b.signedIn).toBe(true);
+    expect(a.signedIn).toBe(true);
+  });
+
+  it('a PIN refused at an open is dropped only while it is still the one kept', async () => {
+    const a = await tab();
+    const b = await tab();
+    next = [write('a')];
     await a.worldClient(world('w1'));
-    expect(kept()).toEqual({ token: 'ow_a_' + 'z'.repeat(40), login: 'bo', accountId: 'acc-2', keys: { w9: write('z') } });
+    // The open went out with 1234; another tab kept the right PIN since.
+    b.setPin('8642');
+    a.dropRefusedPin('w1');
+    expect(kept().pin).toBe('8642');
+    // With nothing newer, the refused PIN goes.
+    await a.worldClient(world('w1'));
+    a.dropRefusedPin('w1');
+    expect(kept().pin).toBe('');
   });
 
   it("a read key moved out of a build's write slot keeps a write key another tab kept", async () => {

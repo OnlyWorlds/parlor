@@ -70,10 +70,16 @@ function dropSignInRecord(): void {
   } catch { /* no storage, no record */ }
 }
 
-function load(): Stored | null {
+/** The stored record; null when there is none; undefined when this browser's storage cannot be read. */
+function load(): Stored | null | undefined {
+  let raw: string | null;
   try {
-    const raw = localStorage.getItem(STORE);
-    if (!raw) return null;
+    raw = localStorage.getItem(STORE);
+  } catch {
+    return undefined;
+  }
+  if (!raw) return null;
+  try {
     const s = JSON.parse(raw) as Stored;
     return typeof s.token === 'string' && s.token ? { ...s, keys: s.keys ?? {} } : null;
   } catch {
@@ -147,37 +153,48 @@ export function pinWasRefused(err: unknown): boolean {
 export type ReadOnlyWhy = 'no-pin' | 'reopen';
 
 class Session {
-  private s: Stored | null = load();
+  private s: Stored | null = load() ?? null;
   /** Why each world's key this page holds reads only, set at each open (never stored). */
   private readOnly = new Map<string, ReadOnlyWhy>();
   /** The key each world's last open went out on: the one forgetKey forgets. */
   private used = new Map<string, string>();
+  /** The PIN each world's last open went out with: the one a refusal may drop. */
+  private pinUsed = new Map<string, string>();
 
   /**
    * The stored record, when it is still this account's: another tab of this browser may have minted a
-   * key or set the PIN since this page read it.
+   * key or set the PIN since this page read it. A record gone (signed out in another tab) or of another
+   * account signs this tab out too, here only, so it never mints or writes for a sign-in the person has
+   * left. Storage this browser cannot read keeps the tab's own copy.
    */
   private refresh(): void {
+    if (!this.s) return;
     const stored = load();
-    if (stored && this.s && sameAccount(stored, this.s)) this.s = stored;
+    if (stored === undefined) return;
+    this.s = stored && sameAccount(stored, this.s) ? stored : null;
   }
 
   /**
    * Every change after a sign-in is made to the stored record as it is now, never by writing this page's
    * copy whole: a whole write drops what another tab added (a key it minted, left unrevoked and unfound)
-   * and puts back what it took out. A record of another account, or none (signed out in another tab), is
-   * never written over: the change stays this page's own.
+   * and puts back what it took out. A record gone or of another account is never written over: this tab
+   * is signed out instead (refresh) and the change is not made. False when it was not made.
    */
-  private persist(change: (s: Stored) => void): void {
-    if (!this.s) return;
+  private persist(change: (s: Stored) => void): boolean {
+    if (!this.s) return false;
     const stored = load();
-    if (stored && sameAccount(stored, this.s)) {
-      change(stored);
-      this.s = stored;
-      save(stored);
-    } else {
+    if (stored === undefined) {
       change(this.s);
+      return true;
     }
+    if (!stored || !sameAccount(stored, this.s)) {
+      this.s = null;
+      return false;
+    }
+    change(stored);
+    this.s = stored;
+    save(stored);
+    return true;
   }
 
   readOnlyBecause(worldId: string): ReadOnlyWhy | null {
@@ -185,6 +202,7 @@ class Session {
   }
 
   get signedIn(): boolean {
+    this.refresh();
     return !!this.s;
   }
 
@@ -231,8 +249,12 @@ class Session {
     this.persist(s => { s.pin = p; });
   }
 
+  /** Sign this tab out, and the browser with it while the stored record is this tab's account: one another tab signed in since is that tab's. */
   signOut(): void {
+    const mine = this.s;
     this.s = null;
+    const stored = load();
+    if (stored && (!mine || !sameAccount(stored, mine))) return;
     save(null);
     dropSignInRecord();
     forgetKeptRemovals();
@@ -243,12 +265,21 @@ class Session {
     return new OwV2Client({ apiKey: this.s.token, baseUrl: apiBase() });
   }
 
-  /** An account call; a token keel no longer knows signs this browser out. */
+  /**
+   * An account call; a token keel no longer knows signs this browser out, unless another tab has
+   * signed the same account in again since: then this tab takes that sign-in and the call's refusal
+   * is still the caller's to read.
+   */
   private async withAccount<T>(call: (c: OwV2Client) => Promise<T>): Promise<T> {
+    const refused = this.s?.token;
     try {
       return await call(this.account());
     } catch (err) {
-      if (err instanceof OwApiError && err.status === 401) this.signOut();
+      if (err instanceof OwApiError && err.status === 401) {
+        const stored = load();
+        if (stored && this.s && sameAccount(stored, this.s) && stored.token !== refused) this.s = stored;
+        else this.signOut();
+      }
       throw err;
     }
   }
@@ -282,19 +313,20 @@ class Session {
    * account that has since set its PIN, writes at its next open.
    */
   async worldClient(world: AccountWorld): Promise<OwV2Client> {
-    if (!this.s) throw new Error('not signed in');
     this.refresh();
+    if (!this.s) throw new Error('not signed in');
     const id = world.id;
     let key: string | undefined = this.s.keys[id];
     this.readOnly.delete(id);
     if (key && detectKeyKind(key) === 'read') {
       // A guest's read key, kept here by a build before this one: asked again below.
       const old = key;
-      this.persist(s => {
+      const moved = this.persist(s => {
         s.readKeys ??= {};
         s.readKeys[id] = old;
         if (s.keys[id] === old) delete s.keys[id];
       });
+      if (!moved || !this.s) throw new Error('not signed in');
       key = undefined;
     }
     if (!key) {
@@ -314,20 +346,21 @@ class Session {
         }
       }
       if (!key) {
+        // The write mint awaited: another tab may have kept a read key since.
+        this.refresh();
+        if (!this.s) throw new Error('not signed in');
         key = this.s.readKeys?.[id];
-        if (!key) {
-          const minted = await this.mint(id, 'read');
-          if (!this.s) throw new Error('not signed in');
-          key = this.keep(id, 'read', minted);
-        }
+        if (!key) key = this.keep(id, 'read', await this.mint(id, 'read'));
         this.readOnly.set(id, why);
       }
     }
+    if (!this.s) throw new Error('not signed in');
     this.used.set(id, key);
     // 'parlor' on every write (keel's changed_client), so another tool can say where a line came from.
     // The PIN goes only with a key that can use one: a read key (a guest's, or an account with no PIN
     // yet) never carries it, so the saved PIN is not sent beside it on every open.
     const pin = pinExpectation(detectKeyKind(key)) === 'never' ? undefined : this.s.pin || undefined;
+    this.pinUsed.set(id, pin ?? '');
     return new OwV2Client({ apiKey: key, apiPin: pin, baseUrl: apiBase(), client: 'parlor' });
   }
 
@@ -356,34 +389,38 @@ class Session {
   /**
    * Keep a key this page just minted, in the stored record as it is now. When another tab kept one of the
    * same kind for this world meanwhile, that one stays (the other tab writes with it) and this one is taken
-   * back, so no key this browser minted is left unfound.
+   * back, so no key this browser minted is left unfound. A tab signed out meanwhile (in another tab)
+   * keeps nothing: the key is taken back and the open fails as signed out.
    */
   private keep(worldId: string, scope: 'read' | 'write', minted: { id: string; key: string }): string {
+    const token = this.s?.token;
     let theirs: string | undefined;
-    this.persist(s => {
+    const kept = this.persist(s => {
       const slot = scope === 'write' ? s.keys : (s.readKeys ??= {});
       const held = slot[worldId];
       if (held && held !== minted.key && detectKeyKind(held) === scope) theirs = held;
       else slot[worldId] = minted.key;
     });
-    if (!theirs) return minted.key;
-    void this.revokeQuietly(worldId, minted.id);
-    return theirs;
+    if (kept && !theirs) return minted.key;
+    if (token) void this.revokeQuietly(worldId, minted.id, token);
+    if (!kept) throw new Error('not signed in');
+    return theirs!;
   }
 
-  /** Revoke a key by its id; quiet, 8 s. A failure leaves it listed on the account's keys page. */
-  private async revokeQuietly(worldId: string, keyId: string): Promise<void> {
+  /** Revoke a key by its id, on the token that minted it; quiet, 8 s. A failure leaves it listed on the account's keys page. */
+  private async revokeQuietly(worldId: string, keyId: string, token: string): Promise<void> {
     try {
-      await this.account().revokeWorldKey(worldId, keyId, { signal: AbortSignal.timeout(8000) });
+      await new OwV2Client({ apiKey: token, baseUrl: apiBase() }).revokeWorldKey(worldId, keyId, { signal: AbortSignal.timeout(8000) });
     } catch { /* left listed */ }
   }
 
   /** The key a lost mint made, asked by its Idempotency-Key and revoked by the id keel names; quiet, 8 s each. */
   private async takeBackLostMint(worldId: string, idempotencyKey: string): Promise<void> {
     try {
-      const row = await this.account().madeWorldKey(worldId, idempotencyKey, { signal: AbortSignal.timeout(8000) });
+      const c = this.account();
+      const row = await c.madeWorldKey(worldId, idempotencyKey, { signal: AbortSignal.timeout(8000) });
       if (!row || row.revoked) return;
-      await this.revokeQuietly(worldId, row.id);
+      await c.revokeWorldKey(worldId, row.id, { signal: AbortSignal.timeout(8000) });
     } catch {
       // Left listed on the account's keys page.
     }
@@ -404,6 +441,16 @@ class Session {
       if (pinWasRefused(err)) return false;
       throw err;
     }
+  }
+
+  /**
+   * A PIN keel refused at this world's open: dropped so the room asks for it again, but only while it is
+   * still the one kept (another tab may have kept the right one since).
+   */
+  dropRefusedPin(worldId: string): void {
+    const refused = this.pinUsed.get(worldId);
+    if (refused === undefined) return;
+    this.persist(s => { if ((s.pin ?? '') === refused) s.pin = ''; });
   }
 
   /** A key that stopped working (revoked, or the seat removed): forget it so the next open mints anew. */

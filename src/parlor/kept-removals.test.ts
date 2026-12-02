@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.hoisted(() => {
   const m = new Map<string, string>();
+  // Signed in when the page loads: Sign out clears the browser's record only when it is this tab's account.
+  m.set('parlor.session.v1', JSON.stringify({ token: 'ow_a_' + 't'.repeat(40), login: 'ada', keys: {} }));
   (globalThis as { localStorage?: unknown }).localStorage = {
     getItem: (k: string) => m.get(k) ?? null,
     setItem: (k: string, v: string) => { m.set(k, String(v)); },
