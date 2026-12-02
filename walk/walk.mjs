@@ -128,7 +128,7 @@ try {
   // Lore in the room's words, made after the room's sitting began: a Sitting already in Voting, then
   // a letter (inside both sittings' time windows, so a reader by pair alone shows it whichever it
   // takes). Neither may show as the room or take its phase.
-  await decoy('event', { name: 'Decoy sitting', supertype: 'Sitting', subtype: 'Voting', x_hearts_on: true, x_specs_shown: true, x_voting_open: true });
+  await decoy('event', { name: 'Decoy sitting', supertype: 'Sitting', subtype: 'Voting', x_parlor_hearts_on: true, x_parlor_specs_shown: true, x_parlor_voting_open: true });
   await decoy('narrative', { name: 'Decoy letter', supertype: 'Message', description: 'DECOY: a letter in the world\'s lore, never a line in the room' });
   await host.waitForTimeout(4500);
   check('host: a lore letter is not a line in the room', !(await host.locator('.lines').getByText('DECOY: a letter').count()));
@@ -409,7 +409,12 @@ try {
     const hostWho = (await api.members()).find(r => r.id === null)?.character ?? hostCard?.id ?? null;
     check('work: the item reads back Work item, done, the sitting\'s mark', item?.supertype === 'Work item' && item?.subtype === 'done' && item?.x_room_of === sitting?.id, `${item?.supertype} ${item?.subtype}`);
     check('work: it links the lore Character and is for the host', JSON.stringify(item?.characters) === JSON.stringify([lore.id]) && item?.actor === hostWho, `${JSON.stringify(item?.characters)} ${item?.actor}`);
-    check('work: no packet keys written', !!item && !Object.keys(item).some(k => k.startsWith('x_packet_')));
+    const memberCards = new Set();
+    for await (const e of api.listAll('character')) if ((e.supertype ?? '').toLowerCase() === 'member') memberCards.add(e.id);
+    check('work: no packet key but who asked, and that names a member\'s Character (the packet profile\'s rule 8)', !!item
+      && !Object.keys(item).some(k => k.startsWith('x_packet_') && k !== 'x_packet_from')
+      && (item.x_packet_from === undefined || item.x_packet_from === null || memberCards.has(item.x_packet_from)),
+      JSON.stringify(Object.keys(item ?? {}).filter(k => k.startsWith('x_packet_')).map(k => [k, item[k]])));
     check('work: the answer is a Message pointing at the item by relations', answer?.supertype === 'Message' && JSON.stringify(answer?.relations) === JSON.stringify([item?.id]) && !answer?.parent_narrative);
   }
   // Reopen: the take still stands, so the item reads taken again.
@@ -557,7 +562,7 @@ try {
     let after = null, sitting = null;
     await until(async () => { for await (const e of api.listAll('narrative')) if (words(e) === afterLine) after = e; return !!after; }, 15000);
     for await (const e of api.listAll('event')) if ((e.supertype ?? '').toLowerCase() === 'sitting' && e.x_room_of && (!sitting || e.created_at > sitting.created_at)) sitting = e;
-    check('mark: End turned the sitting\'s switches off, its phase kept', !!sitting && !sitting.x_hearts_on && !sitting.x_specs_shown && !sitting.x_voting_open && sitting.subtype === 'Show');
+    check('mark: End turned the sitting\'s switches off, its phase kept', !!sitting && sitting.x_parlor_hearts_on === false && sitting.x_parlor_specs_shown === false && sitting.x_parlor_voting_open === false && sitting.subtype === 'Show');
     check('mark: a line written after the workshop carries the world\'s mark', after?.x_room_of === s.worldId, String(after?.x_room_of));
   }
   // A window narrowed to a phone after load keeps one pane at a time (Seethe, 2026-10-25), and both come back when wide.

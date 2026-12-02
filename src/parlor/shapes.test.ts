@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   OWNER, type El, readLines, lineName, cutPoints, newLine, readHearts, heartCounts, myHearts, readSpecs,
-  readVotes, tally, readSittings, newSitting, phasePatch, linesOfSitting, linesOfUnseenSitting, readCharter, PHASES, phaseOf,
+  readVotes, tally, readSittings, newSitting, phasePatch, switchPatch, linesOfSitting, linesOfUnseenSitting, readCharter, PHASES, phaseOf,
   newSpec, newHeart, newVote, newMember, readMemberCharacters, ROOM_MARK, ofRoom,
   kindOf, starPatch, STAR_FIELD, readBoard, newBoardEntry, starOf, OLD_STAR, OLD_STAR_BEFORE,
   readWork, addressOf, newWorkItem, isPickable, readChanges, readTakes, newTake, deletableTakes, ROOM_ITEM,
@@ -417,6 +417,21 @@ describe('sittings', () => {
       .toEqual(['Arrive', 'Pitch', 'Pitch', 'Vote', 'Show', 'Build', 'Arrive', 'Vote']);
     const [s] = readSittings([el({ id: 's', type: 'event', supertype: 'Sitting', subtype: 'Voting', x_voting_open: true })]);
     expect([s.phase, s.voting]).toEqual(['Vote', true]);
+  });
+
+  it('a sitting\'s keys carry the parlor\'s prefix; an old key is read only while its new one is absent', () => {
+    const old = { id: 's', type: 'event', supertype: 'Sitting', subtype: 'Pitch', x_hearts_on: true, x_specs_shown: 'true', x_voting_open: false, x_feed_start: '12' };
+    const [a] = readSittings([el(old)]);
+    expect([a.hearts, a.specs, a.voting, a.feedStart]).toEqual([true, true, false, 12]);
+    const moved = { ...old, x_parlor_hearts_on: false, x_parlor_voting_open: true, x_parlor_feed_start: 40, x_parlor_specs_shown: null };
+    const [b] = readSittings([el(moved)]);
+    expect([b.hearts, b.specs, b.voting, b.feedStart]).toEqual([false, true, true, 40]);
+    const writes = [newSitting('W', 1, 'w1'), phasePatch('Vote'), switchPatch('hearts', true)];
+    for (const w of writes) {
+      expect(Object.keys(w).filter(k => k.startsWith('x_') && k !== 'x_room_of' && !k.startsWith('x_parlor_'))).toEqual([]);
+    }
+    expect(Object.keys(newSitting('W', 1, 'w1')).filter(k => k.startsWith('x_parlor_')).sort())
+      .toEqual(['x_parlor_feed_start', 'x_parlor_hearts_on', 'x_parlor_specs_shown', 'x_parlor_voting_open']);
   });
 
   it('a new sitting starts in Arrive with its switches and its feed start', () => {

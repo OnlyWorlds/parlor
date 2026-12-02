@@ -132,11 +132,6 @@ function link(el: El, field: string): string | null {
   return typeof v === 'string' && v ? v : null;
 }
 
-function bool(el: El, field: string): boolean {
-  const v = el[field];
-  return v === true || v === 'true';
-}
-
 // ---------------------------------------------------------------- lines
 
 export interface Line {
@@ -651,23 +646,44 @@ export function phaseOf(subtype: unknown): string {
   return PHASES.find(p => p.name.toLowerCase() === word.toLowerCase())?.name ?? OLD_PHASES[word.toLowerCase()] ?? word;
 }
 
-export const SWITCH_FIELDS = { hearts: 'x_hearts_on', specs: 'x_specs_shown', voting: 'x_voting_open' } as const;
-export const FEED_START_FIELD = 'x_feed_start';
+/**
+ * A sitting's own keys carry the parlor's prefix: no other reader acts on them. A sitting written
+ * before them keeps its old keys and is never swept: each old key is read while its new one is absent,
+ * and the next write of that switch writes the new one. `x_star` keeps its name, since the room
+ * profile names it (it holds another element's id).
+ */
+export const SWITCH_FIELDS = { hearts: 'x_parlor_hearts_on', specs: 'x_parlor_specs_shown', voting: 'x_parlor_voting_open' } as const;
+export const FEED_START_FIELD = 'x_parlor_feed_start';
 export const STAR_FIELD = 'x_star';
+const OLD_SITTING_FIELDS: Readonly<Record<string, string>> = {
+  [SWITCH_FIELDS.hearts]: 'x_hearts_on',
+  [SWITCH_FIELDS.specs]: 'x_specs_shown',
+  [SWITCH_FIELDS.voting]: 'x_voting_open',
+  [FEED_START_FIELD]: 'x_feed_start',
+};
+
+/** A sitting's value under its key, or under the old key while the new one is absent. */
+export function sittingValue(el: El, field: string): unknown {
+  const v = el[field];
+  if (v !== undefined && v !== null) return v;
+  const old = OLD_SITTING_FIELDS[field];
+  return old === undefined ? v : el[old];
+}
 
 /** All sittings, oldest first; the room shows the newest. */
 export function readSittings(els: Iterable<El>): Sitting[] {
   const out: Sitting[] = [];
+  const on = (el: El, field: string) => { const v = sittingValue(el, field); return v === true || v === 'true'; };
   for (const el of els) {
     if (!isA(el, 'event', SUPERTYPE.sitting)) continue;
-    const start = el[FEED_START_FIELD];
+    const start = sittingValue(el, FEED_START_FIELD);
     out.push({
       id: el.id,
       phase: phaseOf(el.subtype),
       star: link(el, STAR_FIELD),
-      hearts: bool(el, SWITCH_FIELDS.hearts),
-      specs: bool(el, SWITCH_FIELDS.specs),
-      voting: bool(el, SWITCH_FIELDS.voting),
+      hearts: on(el, SWITCH_FIELDS.hearts),
+      specs: on(el, SWITCH_FIELDS.specs),
+      voting: on(el, SWITCH_FIELDS.voting),
       feedStart: typeof start === 'number' ? start : Number.isFinite(Number(start)) && start !== null && start !== '' ? Number(start) : null,
       at: el.created_at ?? '',
       by: whoMade(el),

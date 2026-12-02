@@ -122,8 +122,16 @@ describe('End the workshop', () => {
     expect(r.workshopRuns).toBe(true);
     await r.endWorkshop();
     await settle();
-    expect(calls.map(c => c.body)).toEqual([{ x_hearts_on: false }, { x_specs_shown: false }, { x_voting_open: false }]);
+    expect(calls.map(c => c.body)).toEqual([{ x_parlor_hearts_on: false }, { x_parlor_specs_shown: false }, { x_parlor_voting_open: false }]);
     expect(r.workshopRuns).toBe(false);
+  });
+
+  it('reads a sitting written under the new keys, the new key over an old one left behind', async () => {
+    const r = room({ charter: true, sitting: { x_hearts_on: true, x_parlor_hearts_on: false, x_parlor_voting_open: true } });
+    expect(r.workshopRuns).toBe(true);
+    await r.endWorkshop();
+    await settle();
+    expect(calls.map(c => c.body)).toEqual([{ x_parlor_voting_open: false }]);
   });
 
   it('writes nothing when no switch is on', async () => {

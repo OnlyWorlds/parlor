@@ -149,7 +149,8 @@ try {
     for await (const e of api.listAll('event')) if (String(e.supertype ?? '').trim().toLowerCase() === 'sitting' && e.x_room_of === s.worldId) sits.push(e);
     sits.sort((a, b) => (Date.parse(a.created_at) - Date.parse(b.created_at)) || a.id.localeCompare(b.id));
     const newest = sits.at(-1);
-    const runs = !!newest && [newest.x_hearts_on, newest.x_specs_shown, newest.x_voting_open].some(v => v === true || v === 'true');
+    const sw = k => newest['x_parlor_' + k] ?? newest['x_' + k];
+    const runs = !!newest && [sw('hearts_on'), sw('specs_shown'), sw('voting_open')].some(v => v === true || v === 'true');
     if (runs) {
       check('keel: a report on no entry or item, said while a workshop runs, hangs on the newest sitting by events', JSON.stringify(e1.events) === JSON.stringify([newest.id]),
         JSON.stringify({ events: e1.events, newest: newest?.id, sittings: sits.length }));

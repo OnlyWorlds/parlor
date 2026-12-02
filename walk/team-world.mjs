@@ -337,8 +337,9 @@ try {
   await run.click();
   check('host: End the workshop folds the panel', await until(() => h.locator('[data-part="host-panel"]').isHidden(), 5000));
   let ended = null;
-  await until(async () => { ended = await host.get('event', sittingId.id); return !ended.x_hearts_on && !ended.x_specs_shown && !ended.x_voting_open; }, 10000);
-  check('wire: End turned every switch off, the phase kept', !!ended && !ended.x_hearts_on && !ended.x_specs_shown && !ended.x_voting_open && ended.subtype === 'Pitch', JSON.stringify({ h: ended?.x_hearts_on, s: ended?.x_specs_shown, v: ended?.x_voting_open, p: ended?.subtype }));
+  await until(async () => { ended = await host.get('event', sittingId.id); return ended.x_parlor_hearts_on === false && ended.x_parlor_specs_shown === false && ended.x_parlor_voting_open === false; }, 10000);
+  check('wire: End turned every switch off under the parlor keys, the phase kept', !!ended && ended.x_parlor_hearts_on === false && ended.x_parlor_specs_shown === false && ended.x_parlor_voting_open === false && ended.subtype === 'Pitch', JSON.stringify({ h: ended?.x_parlor_hearts_on, s: ended?.x_parlor_specs_shown, v: ended?.x_parlor_voting_open, p: ended?.subtype }));
+  check('wire: a sitting this build made holds no unprefixed switch', !!ended && ['x_hearts_on', 'x_specs_shown', 'x_voting_open', 'x_feed_start'].every(k => ended[k] === undefined || ended[k] === null) && typeof ended.x_parlor_feed_start === 'number', JSON.stringify(Object.keys(ended ?? {}).filter(k => k.startsWith('x_'))));
   check('member: Specs goes once the workshop ends', await until(async () => (await m.getByRole('tab', { name: 'Specs' }).count()) === 0 || await m.getByRole('tab', { name: 'Specs' }).isHidden(), 15000));
   const after = `Said after the workshop ${RUN}`;
   await box.fill(after);
