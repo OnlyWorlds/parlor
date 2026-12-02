@@ -8,7 +8,7 @@
 
 import '@onlyworlds/sdk/waymark.css';
 import './style.css';
-import { session, joinCodeIn, type AccountWorld } from './parlor/session';
+import { session, joinCodeIn, pinWasRefused, type AccountWorld } from './parlor/session';
 import { isSignInCallback, startSignInCallback, takeResume, applySignInOutcome, type SignInOutcome } from './parlor/signin';
 import { Room, problemLine } from './parlor/room';
 import { readAddress, resumeHashOf } from './parlor/address';
@@ -195,7 +195,7 @@ async function openRoom(worldId: string, overtaken: () => boolean, work: string 
     const e = err as { status?: number };
     // A wrong kept PIN is refused at the open's whoami too: the key still works, so it is kept and the PIN
     // dropped (the room asks for it again); only a key keel refuses without the PIN is forgotten.
-    const pinWrong = e.status === 401 && await session.pinRefused(worldId);
+    const pinWrong = pinWasRefused(err) && await session.pinRefused(worldId);
     if (e.status === 401 && !pinWrong) session.forgetKey(worldId);
     if (overtaken()) return;
     clear(root, h('div', { class: 'center' }, h('div', { class: 'land' },

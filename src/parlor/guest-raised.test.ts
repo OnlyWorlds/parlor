@@ -74,15 +74,11 @@ describe('a guest raised to member', () => {
     expect(kept().keys.still).toBeUndefined();
     expect(kept().readKeys?.still).toBe(OLD_GUEST);
   });
-  it('a new guest is given a read key, kept apart from the world keys; another tab\'s key survives the save', async () => {
-    const other = JSON.parse(store.get('parlor.session.v1')!);
-    other.keys.tab2 = 'ow_w_' + 't'.repeat(40);
-    store.set('parlor.session.v1', JSON.stringify(other));
+  it('a new guest is given a read key, kept apart from the world keys', async () => {
     await (await session.worldClient(world('fresh', 'guest'))).me();
     expect(mints).toEqual(['read']);
     expect(kept().keys.fresh).toBeUndefined();
     expect(kept().readKeys?.fresh).toBe(MINTED_READ);
-    expect(kept().keys.tab2).toBe('ow_w_' + 't'.repeat(40));
   });
 });
 
@@ -125,10 +121,22 @@ describe('the PIN asked of keel', () => {
     // No PIN kept now: nothing to blame on it.
     expect(await session.pinRefused('raised')).toBe(false);
   });
+  it('at the PIN box, a key keel refuses (the same code, no param) is not called a wrong PIN', async () => {
+    globalThis.fetch = (async () => new Response(JSON.stringify({ error: { code: 'invalid_credentials', message: 'x' } }), { status: 401, headers: { 'Content-Type': 'application/json' } })) as typeof fetch;
+    await expect(session.pinMatches('raised', '4826')).rejects.toMatchObject({ status: 401, param: null });
+  });
   it('a key keel refuses without the PIN is the key, not the PIN', async () => {
     session.setPin('4826');
     whoami('4826', false);
     expect(await session.pinRefused('raised')).toBe(false);
     expect(session.pin).toBe('4826');
+  });
+});
+
+describe('a key that stopped working', () => {
+  it('is forgotten alone: the read key kept beside the write key stays listed', () => {
+    session.forgetKey('raised');
+    expect(kept().keys.raised).toBeUndefined();
+    expect(kept().readKeys?.raised).toBe(OLD_GUEST);
   });
 });

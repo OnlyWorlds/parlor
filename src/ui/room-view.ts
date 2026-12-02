@@ -36,6 +36,21 @@ export interface SignedInAs {
  * `signedInAs`: the room was reached by a sign-in just now, so it names the account (the sign-in gate's G2).
  * `arriveAt`: the work item a work item's address names (`#/w/<world>/work/<id>`): the room opens at it.
  */
+/** A line typed before the PIN was kept, carried across the reload that makes the room write with it (this tab only). */
+const DRAFT = 'parlor.draft.';
+function keepDraft(worldId: string, typed: string): void {
+  try { if (typed.trim()) sessionStorage.setItem(DRAFT + worldId, typed); } catch { /* no storage: the line stays unsent */ }
+}
+function takeDraft(worldId: string): string | null {
+  try {
+    const t = sessionStorage.getItem(DRAFT + worldId);
+    sessionStorage.removeItem(DRAFT + worldId);
+    return t;
+  } catch {
+    return null;
+  }
+}
+
 export function roomView(root: HTMLElement, room: Room, onLeave: () => void, signedInAs?: SignedInAs, arriveAt: string | null = null): () => void {
   const top = h('header', { class: 'top' });
   const whoLine = signedInAs
@@ -137,6 +152,7 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
 
   // -------------------------------------------------- the composer (built once)
   const text = h('textarea', { rows: 1, 'aria-label': 'Write a line', placeholder: 'Write a line' });
+  text.value = takeDraft(room.world.id) ?? '';
   const sendBtn = h('button', { class: 'btn std', type: 'submit' }, 'Send');
   // Files picked for the next line: shown as chips until Send, then they go with the line.
   let picked: File[] = [];
@@ -1139,7 +1155,7 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
         : room.role !== 'watcher' && room.me.scope === 'read'
           ? session.readOnlyBecause(room.world.id) === 'no-pin'
             ? 'You can read this room. To write in it, your account needs a PIN: set one on onlyworlds.com under Account settings, then open the room again.'
-            : 'You can read this room. Your role here now lets you write: open the room again.'
+            : 'You can read this room. Opening it again may let you write: your role here changed, or OnlyWorlds did not give this browser a key to write with this time.'
           : 'You can read this room. To write here, ask the host to make you a contributor: they change your role on onlyworlds.com, under this world\'s Access. Then open the room again.'));
     }
     // No PIN kept: the PIN card above the talk, the name card behind it (its save would be refused). The
@@ -1618,33 +1634,42 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
   /** The account PIN, asked in the room when none is kept; the room opens again to write with it. */
   function pinForm(): HTMLElement {
     const input = h('input', { id: 'room-pin', type: 'password', inputmode: 'numeric', autocomplete: 'off', maxlength: 4 });
+    const keep = h('button', { class: 'btn std', type: 'submit' }, 'Keep') as HTMLButtonElement;
     return h('form', {
       class: 'card',
       hidden: true,
       'data-part': 'room-pin',
       onsubmit: async (e: Event) => {
         e.preventDefault();
-        if (!/^\d{4}$/.test(input.value.trim())) {
+        const pin = input.value.trim();
+        if (!/^\d{4}$/.test(pin)) {
           notice('Your PIN is four digits.', true);
           return;
         }
+        if (keep.disabled) return;
+        keep.disabled = true;
         // Asked of keel before it is kept: a wrong PIN kept would be refused at every open.
         let ok: boolean;
         try {
-          ok = await session.pinMatches(room.world.id, input.value);
+          ok = await session.pinMatches(room.world.id, pin);
         } catch (err) {
           notice(problemLine(err, 'checking your PIN', 'read'), true);
           return;
+        } finally {
+          keep.disabled = false;
         }
+        if (!input.isConnected) return; // the room was left while keel answered
         if (!ok) {
           notice('That PIN did not match your account. Nothing was kept.', true);
           return;
         }
-        session.setPin(input.value);
+        session.setPin(pin);
+        // The room opens again to write with the PIN; a line typed before it comes along (files cannot).
+        keepDraft(room.world.id, text.value);
         location.reload();
       },
     }, h('label', { for: 'room-pin' }, 'Writing here needs your account PIN, once: the four digits you chose on onlyworlds.com. It is kept in this browser.'),
-      h('div', { class: 'row' }, input, h('button', { class: 'btn std', type: 'submit' }, 'Keep')));
+      h('div', { class: 'row' }, input, keep));
   }
 
   async function hide(id: string, on: boolean, type = 'narrative') {

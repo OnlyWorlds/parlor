@@ -133,6 +133,11 @@ async function whoIs(token: string): Promise<{ id: string; username: string } | 
   }
 }
 
+/** A 401 that names the PIN as the refused part (keel: `invalid_credentials`, `param` API-Pin), not the key. */
+export function pinWasRefused(err: unknown): boolean {
+  return err instanceof OwApiError && err.status === 401 && err.code === 'invalid_credentials' && err.param === 'API-Pin';
+}
+
 /** Why a world's room reads only: the account has no PIN yet, or opening the room again may give a write key (a guest, or a refusal). */
 export type ReadOnlyWhy = 'no-pin' | 'reopen';
 
@@ -143,25 +148,6 @@ class Session {
 
   readOnlyBecause(worldId: string): ReadOnlyWhy | null {
     return this.readOnly.get(worldId) ?? null;
-  }
-
-  /**
-   * Before a save, the other worlds' keys another tab of the same account wrote since this page loaded:
-   * this world's entries are this page's, every other world's are taken from storage when this page has none.
-   */
-  private mergeOthers(worldId: string): void {
-    const disk = load();
-    if (!this.s || !disk) return;
-    const same = this.s.accountId && disk.accountId ? this.s.accountId === disk.accountId : this.s.token === disk.token;
-    if (!same) return;
-    const merge = (mine: Record<string, string> | undefined, theirs: Record<string, string> | undefined) => {
-      const out: Record<string, string> = { ...(theirs ?? {}), ...(mine ?? {}) };
-      if (mine?.[worldId]) out[worldId] = mine[worldId];
-      else delete out[worldId];
-      return out;
-    };
-    this.s.keys = merge(this.s.keys, disk.keys);
-    this.s.readKeys = merge(this.s.readKeys, disk.readKeys);
   }
 
   get signedIn(): boolean {
@@ -283,6 +269,8 @@ class Session {
           this.s.keys[world.id] = key;
           changed = true;
         } catch (err) {
+          // A token keel refused signs this browser out (withAccount): that refusal is the person's to read.
+          if (!this.s) throw err;
           // An account with no PIN cannot hold a write key (409 pin_required): it reads below. Any other
           // refusal reads on a read key already kept, rather than shutting the room.
           const noPin = err instanceof OwApiError && err.isPinRequired;
@@ -295,16 +283,15 @@ class Session {
         key = this.s.readKeys[world.id];
         if (!key) {
           key = await this.mint(world.id, 'read');
+          if (!this.s) throw new Error('not signed in');
+          this.s.readKeys ??= {};
           this.s.readKeys[world.id] = key;
           changed = true;
         }
         this.readOnly.set(world.id, why);
       }
-      // Saved only when a key moved: a tab that wrote nothing never puts back a record another tab has changed.
-      if (changed) {
-        this.mergeOthers(world.id);
-        save(this.s);
-      }
+      // Saved only when a key moved: an open that changed nothing never puts back a record another tab has changed.
+      if (changed) save(this.s);
     }
     // 'parlor' on every write (keel's changed_client), so another tool can say where a line came from.
     // The PIN goes only with a key that can use one: a read key (a guest's, or an account with no PIN
@@ -358,7 +345,8 @@ class Session {
       await new OwV2Client({ apiKey: key, apiPin: pin.trim(), baseUrl: apiBase(), client: 'parlor' }).me();
       return true;
     } catch (err) {
-      if (err instanceof OwApiError && err.status === 401 && err.code === 'invalid_credentials') return false;
+      // keel names the PIN as the refused part (param API-Pin); the same code with no param is the key itself.
+      if (pinWasRefused(err)) return false;
       throw err;
     }
   }
@@ -371,7 +359,11 @@ class Session {
     const key = this.s?.keys[worldId];
     if (!this.s || !key || !this.s.pin) return false;
     try {
-      await new OwV2Client({ apiKey: key, baseUrl: apiBase(), client: 'parlor' }).me();
+      // 8 s at most: an answer that never comes is no proof the key works.
+      await Promise.race([
+        new OwV2Client({ apiKey: key, baseUrl: apiBase(), client: 'parlor' }).me(),
+        new Promise((_, no) => setTimeout(() => no(new Error('no answer')), 8000)),
+      ]);
     } catch {
       return false;
     }
@@ -383,8 +375,9 @@ class Session {
   /** A key that stopped working (revoked, or the seat removed): forget it so the next open mints anew. */
   forgetKey(worldId: string): void {
     if (!this.s) return;
-    delete this.s.keys[worldId];
-    delete this.s.readKeys?.[worldId];
+    // Only the key the open used: the write key when there is one (a read key kept beside it may still work).
+    if (this.s.keys[worldId]) delete this.s.keys[worldId];
+    else delete this.s.readKeys?.[worldId];
     save(this.s);
   }
 }
