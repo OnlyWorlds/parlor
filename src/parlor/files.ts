@@ -17,6 +17,7 @@ import {
 import { serialQueue } from './serial';
 import { hostLine, isHostRefusal } from './host';
 import { byCodePoint, earlierFirst } from './when';
+import { pinWasRefused, session } from './session';
 
 /** keel's 25 MB is binary: 26,214,400 bytes. */
 export const MAX_BYTES = 25 * 1024 * 1024;
@@ -76,7 +77,10 @@ export function fileProblem(err: unknown, name: string): { line: string; retry: 
   // The web host's refusal, before the API saw it (its name or label held the text): not the seat.
   if (isHostRefusal(err)) return { line: hostLine(err, name, 'Nothing was added.'), retry: true };
   if (c === 'not_author' || status(err) === 403) return { line: `${name} was not added: your seat cannot add a file to that line.`, retry: false };
-  if (c === 'pin_required' || status(err) === 401) return { line: `${name} was not added: your PIN did not match. Check your PIN on Your worlds.`, retry: false };
+  if (c === 'pin_required') return { line: `${name} was not added: your account needs a PIN before it can write. Set one on onlyworlds.com, under Account settings.`, retry: false };
+  // keel names the PIN (param API-Pin) when it is missing or wrong; any other 401 is the key or the sign-in.
+  if (pinWasRefused(err)) return { line: session.pin ? `${name} was not added: your PIN did not match. Check your PIN on Your worlds.` : `${name} was not added: writing needs your account PIN. Type it in the room, or on Your worlds.`, retry: false };
+  if (status(err) === 401) return { line: `${name} was not added: OnlyWorlds did not accept this browser's sign-in. Open the room again from Your worlds, or sign out and in.`, retry: false };
   if (status(err) === 429) return { line: `${name} was not added: too many requests for a moment. Wait a little and try again.`, retry: true };
   return { line: `${name} was not added: something went wrong. Try again in a moment.`, retry: true };
 }

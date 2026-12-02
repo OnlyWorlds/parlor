@@ -17,7 +17,8 @@ vi.hoisted(() => {
 
 import { session } from './session';
 
-const mint = (scope: 'read' | 'write' = 'write') => (session as unknown as { mint(w: string, s: string): Promise<string> }).mint('w9', scope);
+const mint = (scope: 'read' | 'write' = 'write') =>
+  (session as unknown as { mint(w: string, s: string): Promise<{ id: string; key: string }> }).mint('w9', scope).then(m => m.key);
 
 let calls: string[];
 let rows: Array<{ id: string; idem: string | null; live: boolean }>;

@@ -9,7 +9,7 @@ import { cardable, type CardModel } from './element-card';
 import { RoomFeed, type Removal } from './feed';
 import { serialQueue } from './serial';
 import { newestFirst } from './when';
-import { session, KEPT_REMOVALS, type AccountWorld } from './session';
+import { session, pinWasRefused, KEPT_REMOVALS, type AccountWorld } from './session';
 import {
   OWNER, type El, type Switches, type Kind, type BoardColour, readLines, readLinesAsGiven, orderLines, readHearts, readSpecs, readVotes,
   readSittings, readCharter, readMemberCharacters, linesOfSitting, linesOfUnseenSitting, myHearts, tally, newSpec, newHeart,
@@ -67,11 +67,12 @@ export function problemLine(err: unknown, doing: string, kind: 'write' | 'read' 
   if (err instanceof OwNetworkError) return `OnlyWorlds could not be reached while ${doing}. Check your connection; nothing was lost.`;
   if (err instanceof OwApiError || (err && typeof err === 'object' && 'status' in err)) {
     const e = err as { status: number; code?: string | null };
-    // A read is checked without a PIN: its 401 is the sign-in or the key, never the PIN.
-    if (e.status === 401 && kind === 'read') return `OnlyWorlds did not accept this browser's sign-in while ${doing}. Open the room again from Your worlds, or sign out and in.`;
-    if (e.status === 401) return session.pin
+    // keel names the PIN (param API-Pin) when a write's PIN is missing or wrong. Any other 401, and every
+    // read's (a read is checked without a PIN), is the sign-in or the key, never the PIN.
+    if (e.status === 401 && kind === 'write' && pinWasRefused(err)) return session.pin
       ? `Your PIN did not match while ${doing}. Check your PIN on Your worlds.`
       : `Writing needs your account PIN, and this browser keeps none yet, so nothing was written while ${doing}. Type your PIN in the room, or on Your worlds.`;
+    if (e.status === 401) return `OnlyWorlds did not accept this browser's sign-in while ${doing}. Open the room again from Your worlds, or sign out and in.`;
     if (e.code === 'not_author') return 'Only the person who made it can change that.';
     // The web host's refusal, before the API saw it: not the seat (its own words, nothing was written).
     if (isHostRefusal(err)) return hostLine(err, 'this', 'Nothing was written.', doing);

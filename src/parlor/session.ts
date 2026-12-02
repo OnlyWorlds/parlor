@@ -88,6 +88,11 @@ function save(s: Stored | null): void {
   } catch { /* a private window: the session lasts the tab */ }
 }
 
+/** Two records of one account: the id keel named when both have one, else the same token. */
+function sameAccount(a: Stored, b: Stored): boolean {
+  return a.accountId && b.accountId ? a.accountId === b.accountId : a.token === b.token;
+}
+
 export function tokenName(ua: string = navigator.userAgent): string {
   const browser = /Edg\//.test(ua) ? 'Edge'
     : /Firefox\//.test(ua) ? 'Firefox'
@@ -145,6 +150,35 @@ class Session {
   private s: Stored | null = load();
   /** Why each world's key this page holds reads only, set at each open (never stored). */
   private readOnly = new Map<string, ReadOnlyWhy>();
+  /** The key each world's last open went out on: the one forgetKey forgets. */
+  private used = new Map<string, string>();
+
+  /**
+   * The stored record, when it is still this account's: another tab of this browser may have minted a
+   * key or set the PIN since this page read it.
+   */
+  private refresh(): void {
+    const stored = load();
+    if (stored && this.s && sameAccount(stored, this.s)) this.s = stored;
+  }
+
+  /**
+   * Every change after a sign-in is made to the stored record as it is now, never by writing this page's
+   * copy whole: a whole write drops what another tab added (a key it minted, left unrevoked and unfound)
+   * and puts back what it took out. A record of another account, or none (signed out in another tab), is
+   * never written over: the change stays this page's own.
+   */
+  private persist(change: (s: Stored) => void): void {
+    if (!this.s) return;
+    const stored = load();
+    if (stored && sameAccount(stored, this.s)) {
+      change(stored);
+      this.s = stored;
+      save(stored);
+    } else {
+      change(this.s);
+    }
+  }
 
   readOnlyBecause(worldId: string): ReadOnlyWhy | null {
     return this.readOnly.get(worldId) ?? null;
@@ -171,7 +205,8 @@ class Session {
     });
     // The token is kept first; the password's answer names no account, keel's profile does, when it
     // answers, and the keys and PIN from before are judged against it.
-    const before = this.s;
+    // The stored record first: another tab may have added keys since this page read it.
+    const before = load() ?? this.s;
     this.adopt(signed.token, { username: id }, null);
     const who = await whoIs(signed.token);
     if (who && this.s?.token === signed.token) this.adopt(signed.token, who, before);
@@ -180,9 +215,9 @@ class Session {
   /**
    * Keep a new account token (every door). The world keys and the PIN are a seat's and an
    * account's: they stay only when keel named the same account as the record before (`before`,
-   * the record this browser held); otherwise this browser starts clean.
+   * the record this browser holds now, another tab's keys included); otherwise this browser starts clean.
    */
-  adopt(token: string, account: { id?: string; username: string }, before: Stored | null = this.s): void {
+  adopt(token: string, account: { id?: string; username: string }, before: Stored | null = load() ?? this.s): void {
     const same = !!before?.accountId && !!account.id && before.accountId === account.id;
     this.s = same && before
       ? { ...before, token, login: account.username || before.login }
@@ -192,9 +227,8 @@ class Session {
   }
 
   setPin(pin: string): void {
-    if (!this.s) return;
-    this.s.pin = pin.trim();
-    save(this.s);
+    const p = pin.trim();
+    this.persist(s => { s.pin = p; });
   }
 
   signOut(): void {
@@ -249,50 +283,47 @@ class Session {
    */
   async worldClient(world: AccountWorld): Promise<OwV2Client> {
     if (!this.s) throw new Error('not signed in');
-    let key: string | undefined = this.s.keys[world.id];
-    let changed = false;
-    this.readOnly.delete(world.id);
+    this.refresh();
+    const id = world.id;
+    let key: string | undefined = this.s.keys[id];
+    this.readOnly.delete(id);
     if (key && detectKeyKind(key) === 'read') {
       // A guest's read key, kept here by a build before this one: asked again below.
-      this.s.readKeys ??= {};
-      this.s.readKeys[world.id] = key;
-      delete this.s.keys[world.id];
+      const old = key;
+      this.persist(s => {
+        s.readKeys ??= {};
+        s.readKeys[id] = old;
+        if (s.keys[id] === old) delete s.keys[id];
+      });
       key = undefined;
-      changed = true;
     }
     if (!key) {
       const guest = world.role === 'collaborator' && world.member_role === 'guest';
       let why: ReadOnlyWhy = 'reopen';
       if (!guest) {
         try {
-          key = await this.mint(world.id, 'write');
-          this.s.keys[world.id] = key;
-          changed = true;
+          key = this.keep(id, 'write', await this.mint(id, 'write'));
         } catch (err) {
           // A token keel refused signs this browser out (withAccount): that refusal is the person's to read.
           if (!this.s) throw err;
           // An account with no PIN cannot hold a write key (409 pin_required): it reads below. Any other
           // refusal reads on a read key already kept, rather than shutting the room.
           const noPin = err instanceof OwApiError && err.isPinRequired;
-          if (!noPin && !this.s.readKeys?.[world.id]) throw err;
+          if (!noPin && !this.s.readKeys?.[id]) throw err;
           why = noPin ? 'no-pin' : 'reopen';
         }
       }
       if (!key) {
-        this.s.readKeys ??= {};
-        key = this.s.readKeys[world.id];
+        key = this.s.readKeys?.[id];
         if (!key) {
-          key = await this.mint(world.id, 'read');
+          const minted = await this.mint(id, 'read');
           if (!this.s) throw new Error('not signed in');
-          this.s.readKeys ??= {};
-          this.s.readKeys[world.id] = key;
-          changed = true;
+          key = this.keep(id, 'read', minted);
         }
-        this.readOnly.set(world.id, why);
+        this.readOnly.set(id, why);
       }
-      // Saved only when a key moved: an open that changed nothing never puts back a record another tab has changed.
-      if (changed) save(this.s);
     }
+    this.used.set(id, key);
     // 'parlor' on every write (keel's changed_client), so another tool can say where a line came from.
     // The PIN goes only with a key that can use one: a read key (a guest's, or an account with no PIN
     // yet) never carries it, so the saved PIN is not sent beside it on every open.
@@ -306,7 +337,7 @@ class Session {
    * for by it and taken back by the id keel names. A 4xx made nothing. No key this browser holds is ever
    * asked for: the lost answer's key never reached it.
    */
-  private async mint(worldId: string, scope: 'read' | 'write'): Promise<string> {
+  private async mint(worldId: string, scope: 'read' | 'write'): Promise<{ id: string; key: string }> {
     const idempotencyKey = crypto.randomUUID();
     let minted;
     try {
@@ -319,16 +350,40 @@ class Session {
       await this.takeBackLostMint(worldId, idempotencyKey);
       throw new Error('no key in the answer');
     }
-    return minted.key;
+    return { id: minted.id, key: minted.key };
+  }
+
+  /**
+   * Keep a key this page just minted, in the stored record as it is now. When another tab kept one of the
+   * same kind for this world meanwhile, that one stays (the other tab writes with it) and this one is taken
+   * back, so no key this browser minted is left unfound.
+   */
+  private keep(worldId: string, scope: 'read' | 'write', minted: { id: string; key: string }): string {
+    let theirs: string | undefined;
+    this.persist(s => {
+      const slot = scope === 'write' ? s.keys : (s.readKeys ??= {});
+      const held = slot[worldId];
+      if (held && held !== minted.key && detectKeyKind(held) === scope) theirs = held;
+      else slot[worldId] = minted.key;
+    });
+    if (!theirs) return minted.key;
+    void this.revokeQuietly(worldId, minted.id);
+    return theirs;
+  }
+
+  /** Revoke a key by its id; quiet, 8 s. A failure leaves it listed on the account's keys page. */
+  private async revokeQuietly(worldId: string, keyId: string): Promise<void> {
+    try {
+      await this.account().revokeWorldKey(worldId, keyId, { signal: AbortSignal.timeout(8000) });
+    } catch { /* left listed */ }
   }
 
   /** The key a lost mint made, asked by its Idempotency-Key and revoked by the id keel names; quiet, 8 s each. */
   private async takeBackLostMint(worldId: string, idempotencyKey: string): Promise<void> {
     try {
-      const c = this.account();
-      const row = await c.madeWorldKey(worldId, idempotencyKey, { signal: AbortSignal.timeout(8000) });
+      const row = await this.account().madeWorldKey(worldId, idempotencyKey, { signal: AbortSignal.timeout(8000) });
       if (!row || row.revoked) return;
-      await c.revokeWorldKey(worldId, row.id, { signal: AbortSignal.timeout(8000) });
+      await this.revokeQuietly(worldId, row.id);
     } catch {
       // Left listed on the account's keys page.
     }
@@ -353,11 +408,15 @@ class Session {
 
   /** A key that stopped working (revoked, or the seat removed): forget it so the next open mints anew. */
   forgetKey(worldId: string): void {
-    if (!this.s) return;
-    // Only the key the open used: the write key when there is one (a read key kept beside it may still work).
-    if (this.s.keys[worldId]) delete this.s.keys[worldId];
-    else delete this.s.readKeys?.[worldId];
-    save(this.s);
+    // Only the key the open used, and only while it is still the one kept: a read key beside it may still
+    // work, and a key another tab kept since is that tab's.
+    const dead = this.used.get(worldId);
+    if (!dead) return;
+    this.used.delete(worldId);
+    this.persist(s => {
+      if (s.keys[worldId] === dead) delete s.keys[worldId];
+      if (s.readKeys?.[worldId] === dead) delete s.readKeys[worldId];
+    });
   }
 }
 

@@ -25,6 +25,7 @@ const store = vi.hoisted(() => {
 
 import { session, pinWasRefused } from './session';
 import { problemLine } from './room';
+import { fileProblem } from './files';
 import { parseErrorEnvelope, type OwAccountWorld } from '@onlyworlds/sdk';
 
 let mints: string[];
@@ -87,11 +88,21 @@ describe("a 401's sentence", () => {
   it('a read never blames the PIN', () => {
     expect(problemLine(e401, 'reading your worlds', 'read')).toBe("OnlyWorlds did not accept this browser's sign-in while reading your worlds. Open the room again from Your worlds, or sign out and in.");
   });
-  it('a write says the PIN did not match when one is kept, and that none is kept otherwise', () => {
+  const pin401 = parseErrorEnvelope(401, { error: { type: 'authentication_error', code: 'invalid_credentials', param: 'API-Pin', message: 'raw keel text' } });
+  it('a write that keel refused for its PIN says the PIN did not match when one is kept, and that none is kept otherwise', () => {
     session.setPin('4826');
-    expect(problemLine(e401, 'sending your line')).toBe('Your PIN did not match while sending your line. Check your PIN on Your worlds.');
+    expect(problemLine(pin401, 'sending your line')).toBe('Your PIN did not match while sending your line. Check your PIN on Your worlds.');
+    expect(fileProblem(pin401, 'a.png').line).toBe('a.png was not added: your PIN did not match. Check your PIN on Your worlds.');
     session.setPin('');
-    expect(problemLine(e401, 'sending your line')).toMatch(/^Writing needs your account PIN, and this browser keeps none yet/);
+    expect(problemLine(pin401, 'sending your line')).toMatch(/^Writing needs your account PIN, and this browser keeps none yet/);
+    expect(fileProblem(pin401, 'a.png').line).toMatch(/writing needs your account PIN/);
+  });
+  it('a write refused for its key never blames the PIN, kept or not', () => {
+    for (const pin of ['4826', '']) {
+      session.setPin(pin);
+      expect(problemLine(e401, 'sending your line')).toMatch(/^OnlyWorlds did not accept this browser's sign-in while sending your line/);
+      expect(fileProblem(e401, 'a.png').line).toMatch(/did not accept this browser's sign-in/);
+    }
   });
 });
 
