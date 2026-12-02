@@ -208,7 +208,7 @@ async function openRoom(worldId: string, overtaken: () => boolean, work: string 
           ? 'Your PIN did not match, so this browser no longer keeps it. Open the room again and type it there.'
           : problemLine(err, 'opening the room', 'read')),
       h('div', { class: 'btns' }, elsewhere
-        ? h('button', { class: 'btn std', type: 'button', onclick: () => { location.hash = '#/'; location.reload(); } }, 'Reload')
+        ? h('button', { class: 'btn std', type: 'button', onclick: () => { location.reload(); } }, 'Reload')
         : h('button', { class: 'btn std', type: 'button', onclick: () => { location.hash = '#/'; } }, 'Your worlds')))));
   }
 }

@@ -193,6 +193,21 @@ describe('two tabs of one account', () => {
     }
   });
 
+  it("a refused save never lets a tab write back a record the person signed out of in another tab", async () => {
+    const a = await tab();
+    const b = await tab();
+    const setItem = localStorage.setItem;
+    localStorage.setItem = () => { throw new Error('QuotaExceededError'); };
+    a.setPin('5555');
+    localStorage.setItem = setItem;
+    b.signOut();
+    next = [write('a')];
+    await expect(a.worldClient(world('w1'))).rejects.toThrow(/not signed in/);
+    a.setPin('6666');
+    expect(store.has(STORE)).toBe(false);
+    expect(minted).toEqual([]);
+  });
+
   it('a store that refused one save is read again: the next change stores the copy, and another account or a sign-out elsewhere is followed', async () => {
     store.delete(STORE);
     const a = await tab();

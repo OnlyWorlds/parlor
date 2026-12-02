@@ -87,20 +87,14 @@ function load(): Stored | null | undefined {
   }
 }
 
-/**
- * The last save was refused (a full or write-refusing store). While the store then holds no record, the
- * tab's own copy is the session, and the next change tries to store it again; a save that lands clears it.
- */
-let lastSaveFailed = false;
-
-function save(s: Stored | null): void {
+/** Store a record, or none; false when the browser refused (a private window or a full store: the session lasts the tab). */
+function save(s: Stored | null): boolean {
   try {
     if (s) localStorage.setItem(STORE, JSON.stringify(s));
     else localStorage.removeItem(STORE);
-    lastSaveFailed = false;
+    return true;
   } catch {
-    // A private window or a full store: the session lasts the tab.
-    lastSaveFailed = true;
+    return false;
   }
 }
 
@@ -171,6 +165,12 @@ export type ReadOnlyWhy = 'no-pin' | 'reopen';
 
 class Session {
   private s: Stored | null = load() ?? null;
+  /**
+   * Whether this tab has seen its own sign-in stored. Until it has (its sign-in's save was refused), an
+   * empty store is no news and the tab's own copy is the session; after, an empty store is a sign-out
+   * in another tab.
+   */
+  private seenOwn = !!this.s;
   /** Why each world's key this page holds reads only, set at each open (never stored). */
   private readOnly = new Map<string, ReadOnlyWhy>();
   /** The key each world's last open went out on: the one forgetKey forgets. */
@@ -187,9 +187,10 @@ class Session {
   private refresh(): boolean {
     if (!this.s) return false;
     const stored = load();
-    if (stored === undefined || (stored === null && lastSaveFailed)) return true;
+    if (stored === undefined || (stored === null && !this.seenOwn)) return true;
     if (!stored || !sameAccount(stored, this.s)) return false;
     this.s = stored;
+    this.seenOwn = true;
     return true;
   }
 
@@ -202,15 +203,16 @@ class Session {
   private persist(change: (s: Stored) => void): boolean {
     if (!this.s) return false;
     const stored = load();
-    if (stored === undefined || (stored === null && lastSaveFailed)) {
+    if (stored === undefined || (stored === null && !this.seenOwn)) {
       // The tab's own copy is the session: changed, and offered to the store again.
       change(this.s);
-      save(this.s);
+      if (stored === null && save(this.s)) this.seenOwn = true;
       return true;
     }
     if (!stored || !sameAccount(stored, this.s)) return false;
     change(stored);
     this.s = stored;
+    this.seenOwn = true;
     save(stored);
     return true;
   }
@@ -256,7 +258,7 @@ class Session {
     this.s = same && before
       ? { ...before, token, login: account.username || before.login }
       : { token, login: account.username, ...(account.id ? { accountId: account.id } : {}), keys: {} };
-    save(this.s);
+    this.seenOwn = save(this.s);
     dropSignInRecord();
   }
 
@@ -270,6 +272,7 @@ class Session {
   signOut(): void {
     const mine = this.s;
     this.s = null;
+    this.seenOwn = false;
     const stored = load();
     if (stored && (!mine || !sameAccount(stored, mine))) return;
     save(null);
