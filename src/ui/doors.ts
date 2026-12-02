@@ -206,7 +206,9 @@ export function worldsView(root: HTMLElement, onOpen: (w: AccountWorld) => void,
   // Read again when the page comes back into view (a world made on onlyworlds.com meanwhile, a role
   // changed), and redrawn only when what it shows moved: a press must not land on a rebuilt card.
   let shown = '';
-  const readList = () => session.worlds().then(worlds => {
+  let asked = 0;
+  const readList = () => { const n = ++asked; return session.worlds().then(worlds => {
+    if (n !== asked) return; // a newer read is on its way: the older answer draws nothing
     const key = JSON.stringify(worlds.map(w => [w.id, w.name, w.role, w.member_role]));
     if (key === shown) return;
     shown = key;
@@ -220,16 +222,20 @@ export function worldsView(root: HTMLElement, onOpen: (w: AccountWorld) => void,
     const { own, shared } = splitWorlds(worlds);
     clear(list, section('Your worlds', own), section('Shared with you', shared));
   }).catch(() => {
-    if (shown) return; // a later read that fails keeps the list already shown
+    if (shown || n !== asked) return; // a later read that fails keeps the list already shown
     clear(list, h('p', { class: 'problem' }, 'Your worlds could not be read. Sign out and in again.'));
-  });
+  }); };
   void readList();
-  const onVisible = () => {
-    if (!list.isConnected) { document.removeEventListener('visibilitychange', onVisible); return; }
+  // One listener for the page: a new worlds view replaces the last one's.
+  if (onWorldsVisible) document.removeEventListener('visibilitychange', onWorldsVisible);
+  onWorldsVisible = () => {
+    if (!list.isConnected) return;
     if (document.visibilityState === 'visible') void readList();
   };
-  document.addEventListener('visibilitychange', onVisible);
+  document.addEventListener('visibilitychange', onWorldsVisible);
 }
+
+let onWorldsVisible: (() => void) | null = null;
 
 function roleWords(r: AccountWorld['member_role']): string {
   switch (r) {

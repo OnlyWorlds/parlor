@@ -37,9 +37,12 @@ interface Stored {
   /** keel's account id, when the door named it: keys and the PIN outlive a sign-in only for the same id. */
   accountId?: string;
   pin?: string;
-  /** A write key per world (a guest's is a read key). */
+  /** A write key per world (a build before 2026-12-02 kept a guest's read key here too; the next open moves it). */
   keys: Record<string, string>;
-  /** A read key per world for an account with no PIN yet: it reads until a write key can be had. */
+  /**
+   * A read key per world: a guest's, or an account's with no PIN yet. It reads until a write key can be had,
+   * and stays listed after one is, so every key this browser minted can still be found and revoked.
+   */
   readKeys?: Record<string, string>;
 }
 
@@ -130,8 +133,36 @@ async function whoIs(token: string): Promise<{ id: string; username: string } | 
   }
 }
 
+/** Why a world's room reads only: the account has no PIN yet, or opening the room again may give a write key (a guest, or a refusal). */
+export type ReadOnlyWhy = 'no-pin' | 'reopen';
+
 class Session {
   private s: Stored | null = load();
+  /** Why each world's key this page holds reads only, set at each open (never stored). */
+  private readOnly = new Map<string, ReadOnlyWhy>();
+
+  readOnlyBecause(worldId: string): ReadOnlyWhy | null {
+    return this.readOnly.get(worldId) ?? null;
+  }
+
+  /**
+   * Before a save, the other worlds' keys another tab of the same account wrote since this page loaded:
+   * this world's entries are this page's, every other world's are taken from storage when this page has none.
+   */
+  private mergeOthers(worldId: string): void {
+    const disk = load();
+    if (!this.s || !disk) return;
+    const same = this.s.accountId && disk.accountId ? this.s.accountId === disk.accountId : this.s.token === disk.token;
+    if (!same) return;
+    const merge = (mine: Record<string, string> | undefined, theirs: Record<string, string> | undefined) => {
+      const out: Record<string, string> = { ...(theirs ?? {}), ...(mine ?? {}) };
+      if (mine?.[worldId]) out[worldId] = mine[worldId];
+      else delete out[worldId];
+      return out;
+    };
+    this.s.keys = merge(this.s.keys, disk.keys);
+    this.s.readKeys = merge(this.s.readKeys, disk.readKeys);
+  }
 
   get signedIn(): boolean {
     return !!this.s;
@@ -233,31 +264,47 @@ class Session {
   async worldClient(world: AccountWorld): Promise<OwV2Client> {
     if (!this.s) throw new Error('not signed in');
     let key: string | undefined = this.s.keys[world.id];
+    let changed = false;
+    this.readOnly.delete(world.id);
     if (key && detectKeyKind(key) === 'read') {
       // A guest's read key, kept here by a build before this one: asked again below.
       this.s.readKeys ??= {};
       this.s.readKeys[world.id] = key;
       delete this.s.keys[world.id];
       key = undefined;
+      changed = true;
     }
     if (!key) {
       const guest = world.role === 'collaborator' && world.member_role === 'guest';
+      let why: ReadOnlyWhy = 'reopen';
       if (!guest) {
         try {
           key = await this.mint(world.id, 'write');
           this.s.keys[world.id] = key;
-          delete this.s.readKeys?.[world.id];
+          changed = true;
         } catch (err) {
-          // An account with no PIN cannot hold a write key (409 pin_required): it reads below.
-          if (!(err instanceof OwApiError && err.isPinRequired)) throw err;
+          // An account with no PIN cannot hold a write key (409 pin_required): it reads below. Any other
+          // refusal reads on a read key already kept, rather than shutting the room.
+          const noPin = err instanceof OwApiError && err.isPinRequired;
+          if (!noPin && !this.s.readKeys?.[world.id]) throw err;
+          why = noPin ? 'no-pin' : 'reopen';
         }
       }
       if (!key) {
         this.s.readKeys ??= {};
-        key = this.s.readKeys[world.id] ?? await this.mint(world.id, 'read');
-        this.s.readKeys[world.id] = key;
+        key = this.s.readKeys[world.id];
+        if (!key) {
+          key = await this.mint(world.id, 'read');
+          this.s.readKeys[world.id] = key;
+          changed = true;
+        }
+        this.readOnly.set(world.id, why);
       }
-      save(this.s);
+      // Saved only when a key moved: a tab that wrote nothing never puts back a record another tab has changed.
+      if (changed) {
+        this.mergeOthers(world.id);
+        save(this.s);
+      }
     }
     // 'parlor' on every write (keel's changed_client), so another tool can say where a line came from.
     // The PIN goes only with a key that can use one: a read key (a guest's, or an account with no PIN
@@ -298,6 +345,39 @@ class Session {
     } catch {
       // Left listed on the account's keys page.
     }
+  }
+
+  /**
+   * Whether keel takes this PIN with the world's write key (its whoami checks a PIN sent with a key that
+   * can write: a wrong one is a 401). True or false; any other failure throws.
+   */
+  async pinMatches(worldId: string, pin: string): Promise<boolean> {
+    const key = this.s?.keys[worldId];
+    if (!key) throw new Error('no write key for this world');
+    try {
+      await new OwV2Client({ apiKey: key, apiPin: pin.trim(), baseUrl: apiBase(), client: 'parlor' }).me();
+      return true;
+    } catch (err) {
+      if (err instanceof OwApiError && err.status === 401 && err.code === 'invalid_credentials') return false;
+      throw err;
+    }
+  }
+
+  /**
+   * A 401 at a room's open: was it the kept PIN, not the key? The key is asked again without the PIN; when
+   * keel takes it, the PIN is dropped and the key kept (true). Otherwise the key is what failed (false).
+   */
+  async pinRefused(worldId: string): Promise<boolean> {
+    const key = this.s?.keys[worldId];
+    if (!this.s || !key || !this.s.pin) return false;
+    try {
+      await new OwV2Client({ apiKey: key, baseUrl: apiBase(), client: 'parlor' }).me();
+    } catch {
+      return false;
+    }
+    this.s.pin = '';
+    save(this.s);
+    return true;
   }
 
   /** A key that stopped working (revoked, or the seat removed): forget it so the next open mints anew. */

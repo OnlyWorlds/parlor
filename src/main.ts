@@ -173,7 +173,7 @@ async function openRoom(worldId: string, overtaken: () => boolean, work: string 
     world = (await session.worlds()).find(w => w.id === worldId);
   } catch (err) {
     if (overtaken()) return;
-    clear(root, h('div', { class: 'center' }, h('p', { class: 'problem' }, problemLine(err, 'reading your worlds'))));
+    clear(root, h('div', { class: 'center' }, h('p', { class: 'problem' }, problemLine(err, 'reading your worlds', 'read'))));
     return;
   }
   if (overtaken()) return;
@@ -193,10 +193,15 @@ async function openRoom(worldId: string, overtaken: () => boolean, work: string 
     leaveRoom = roomView(root, room, () => { location.hash = '#/'; }, signedInAs, work);
   } catch (err) {
     const e = err as { status?: number };
-    if (e.status === 401) session.forgetKey(worldId);
+    // A wrong kept PIN is refused at the open's whoami too: the key still works, so it is kept and the PIN
+    // dropped (the room asks for it again); only a key keel refuses without the PIN is forgotten.
+    const pinWrong = e.status === 401 && await session.pinRefused(worldId);
+    if (e.status === 401 && !pinWrong) session.forgetKey(worldId);
     if (overtaken()) return;
     clear(root, h('div', { class: 'center' }, h('div', { class: 'land' },
-      h('p', { class: 'problem' }, problemLine(err, 'opening the room')),
+      h('p', { class: 'problem' }, pinWrong
+        ? 'Your PIN did not match, so this browser no longer keeps it. Open the room again and type it there.'
+        : problemLine(err, 'opening the room', 'read')),
       h('div', { class: 'btns' }, h('button', { class: 'btn std', type: 'button', onclick: () => { location.hash = '#/'; } }, 'Your worlds')))));
   }
 }

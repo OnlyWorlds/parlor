@@ -1137,13 +1137,15 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
       roomNotes.append(h('p', { class: 'sys' }, room.sittingUnseen && !room.teamWorld
         ? 'You can read the talk in this room: the lines of the latest sitting someone has written in. A watcher is not shown the sitting itself, its specs, its votes or its board.'
         : room.role !== 'watcher' && room.me.scope === 'read'
-          ? 'You can read this room. To write in it, your account needs a PIN: set one on onlyworlds.com under Account settings, then open the room again.'
-          : 'You can read this room. To write here, ask the host to make you a contributor: they change your role on onlyworlds.com, under this world\'s Access, and the room lets you write the next time you open it.'));
+          ? session.readOnlyBecause(room.world.id) === 'no-pin'
+            ? 'You can read this room. To write in it, your account needs a PIN: set one on onlyworlds.com under Account settings, then open the room again.'
+            : 'You can read this room. Your role here now lets you write: open the room again.'
+          : 'You can read this room. To write here, ask the host to make you a contributor: they change your role on onlyworlds.com, under this world\'s Access. Then open the room again.'));
     }
-    // No PIN kept: the PIN first, since the name and every line would be refused without it.
+    // No PIN kept: the PIN card above the talk, the name card behind it (its save would be refused). The
+    // composer stays where it is: a line sent before the PIN is refused with a sentence that points at the card.
     pinCard.hidden = !room.needsPin();
     nameCard.hidden = !room.needsName() || room.needsPin();
-    send.hidden = room.needsPin();
     const seat = space === 'team' ? null : seatsNow.get(space) ?? null;
     const ls = room.lines();
     const shownLines: Threaded[] = seat?.character ? seatRoom(ls, seat.character) : thread(ls);
@@ -1164,7 +1166,7 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
     refocus(lines, focused);
     drawReportCard(shownLines.map(t => t.line));
     if (stickToEnd) lines.scrollTop = lines.scrollHeight;
-    if (room.feed.lastError) roomNotes.append(h('p', { class: 'problem' }, problemLine(room.feed.lastError, 'following the room')));
+    if (room.feed.lastError) roomNotes.append(h('p', { class: 'problem' }, problemLine(room.feed.lastError, 'following the room', 'read')));
   }
 
   /** The quiet Reply on a line: the composer answers that line (its parent_narrative), in the room that is open. */
@@ -1565,7 +1567,7 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
         h('span', { class: 'file-name' }, r.name),
         h('span', { class: 't' }, ` ${r.kind} · ${sizeWords(r.size)}${by !== lineBy ? ` · added by ${by === null ? 'a former member' : room.name(by)}` : ''}`),
         h('button', { class: 'act', type: 'button', 'data-act': 'download-file', onclick: async () => {
-          try { await room.files.download(r); } catch (err) { notice(problemLine(err, 'downloading the file'), true); }
+          try { await room.files.download(r); } catch (err) { notice(problemLine(err, 'downloading the file', 'read'), true); }
         } }, 'Download'),
         room.files.mayRemove(r, room.me, room.canWrite)
           ? h('button', { class: 'act', type: 'button', 'data-act': 'remove-file', onclick: async () => {
@@ -1620,10 +1622,22 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
       class: 'card',
       hidden: true,
       'data-part': 'room-pin',
-      onsubmit: (e: Event) => {
+      onsubmit: async (e: Event) => {
         e.preventDefault();
         if (!/^\d{4}$/.test(input.value.trim())) {
           notice('Your PIN is four digits.', true);
+          return;
+        }
+        // Asked of keel before it is kept: a wrong PIN kept would be refused at every open.
+        let ok: boolean;
+        try {
+          ok = await session.pinMatches(room.world.id, input.value);
+        } catch (err) {
+          notice(problemLine(err, 'checking your PIN', 'read'), true);
+          return;
+        }
+        if (!ok) {
+          notice('That PIN did not match your account. Nothing was kept.', true);
           return;
         }
         session.setPin(input.value);

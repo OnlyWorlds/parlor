@@ -63,10 +63,12 @@ function newestOf<T extends { at: string }>(xs: T[]): T | null {
 }
 
 /** A refusal in the person's words. Never keel's raw text. */
-export function problemLine(err: unknown, doing: string): string {
+export function problemLine(err: unknown, doing: string, kind: 'write' | 'read' = 'write'): string {
   if (err instanceof OwNetworkError) return `OnlyWorlds could not be reached while ${doing}. Check your connection; nothing was lost.`;
   if (err instanceof OwApiError || (err && typeof err === 'object' && 'status' in err)) {
     const e = err as { status: number; code?: string | null };
+    // A read is checked without a PIN: its 401 is the sign-in or the key, never the PIN.
+    if (e.status === 401 && kind === 'read') return `OnlyWorlds did not accept this browser's sign-in while ${doing}. Open the room again from Your worlds, or sign out and in.`;
     if (e.status === 401) return session.pin
       ? `Your PIN did not match while ${doing}. Check your PIN on Your worlds.`
       : `Writing needs your account PIN, and this browser keeps none yet, so nothing was written while ${doing}. Type your PIN in the room, or on Your worlds.`;

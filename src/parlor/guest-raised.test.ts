@@ -24,7 +24,8 @@ const store = vi.hoisted(() => {
 });
 
 import { session } from './session';
-import type { OwAccountWorld } from '@onlyworlds/sdk';
+import { problemLine } from './room';
+import { parseErrorEnvelope, type OwAccountWorld } from '@onlyworlds/sdk';
 
 let mints: string[];
 let sent: Array<{ key: string | null; pin: string | null }>;
@@ -54,20 +55,80 @@ describe('a guest raised to member', () => {
     expect(mints).toEqual(['write']);
     expect(sent).toEqual([{ key: MINTED_WRITE, pin: '1234' }]);
     expect(kept().keys.raised).toBe(MINTED_WRITE);
-    expect(kept().readKeys?.raised).toBeUndefined();
+    // The read key stays listed: every key this browser minted can still be found and revoked.
+    expect(kept().readKeys?.raised).toBe(OLD_GUEST);
+    expect(session.readOnlyBecause('raised')).toBeNull();
   });
   it('a guest still a guest keeps its read key and mints nothing, open after open', async () => {
     await (await session.worldClient(world('still', 'guest'))).me();
+    const after1 = store.get('parlor.session.v1');
+    // Another tab writes meanwhile; this tab's second open changes nothing, so it writes nothing over it.
+    const other = JSON.parse(after1!);
+    other.keys.elsewhere = 'ow_w_' + 'e'.repeat(40);
+    store.set('parlor.session.v1', JSON.stringify(other));
     await (await session.worldClient(world('still', 'guest'))).me();
+    expect(kept().keys.elsewhere).toBe('ow_w_' + 'e'.repeat(40));
+    expect(session.readOnlyBecause('still')).toBe('reopen');
     expect(mints).toEqual([]);
     expect(sent).toEqual([{ key: OLD_GUEST, pin: null }, { key: OLD_GUEST, pin: null }]);
     expect(kept().keys.still).toBeUndefined();
     expect(kept().readKeys?.still).toBe(OLD_GUEST);
   });
-  it('a new guest is given a read key, kept apart from the world keys', async () => {
+  it('a new guest is given a read key, kept apart from the world keys; another tab\'s key survives the save', async () => {
+    const other = JSON.parse(store.get('parlor.session.v1')!);
+    other.keys.tab2 = 'ow_w_' + 't'.repeat(40);
+    store.set('parlor.session.v1', JSON.stringify(other));
     await (await session.worldClient(world('fresh', 'guest'))).me();
     expect(mints).toEqual(['read']);
     expect(kept().keys.fresh).toBeUndefined();
     expect(kept().readKeys?.fresh).toBe(MINTED_READ);
+    expect(kept().keys.tab2).toBe('ow_w_' + 't'.repeat(40));
+  });
+});
+
+describe("a 401's sentence", () => {
+  const e401 = parseErrorEnvelope(401, { error: { type: 'authentication_error', code: 'invalid_credentials', message: 'raw keel text' } });
+  it('a read never blames the PIN', () => {
+    expect(problemLine(e401, 'reading your worlds', 'read')).toBe("OnlyWorlds did not accept this browser's sign-in while reading your worlds. Open the room again from Your worlds, or sign out and in.");
+  });
+  it('a write says the PIN did not match when one is kept, and that none is kept otherwise', () => {
+    session.setPin('4826');
+    expect(problemLine(e401, 'sending your line')).toBe('Your PIN did not match while sending your line. Check your PIN on Your worlds.');
+    session.setPin('');
+    expect(problemLine(e401, 'sending your line')).toMatch(/^Writing needs your account PIN, and this browser keeps none yet/);
+  });
+});
+
+describe('the PIN asked of keel', () => {
+  const whoami = (pinOk: string | null, keyOk = true) => {
+    globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const h = new Headers(init?.headers);
+      sent.push({ key: h.get('API-Key'), pin: h.get('API-Pin') });
+      const pin = h.get('API-Pin');
+      if (!keyOk) return new Response(JSON.stringify({ error: { code: 'key_revoked', message: 'x' } }), { status: 401, headers: { 'Content-Type': 'application/json' } });
+      if (pin !== null && pin !== pinOk) return new Response(JSON.stringify({ error: { code: 'invalid_credentials', message: 'x', param: 'API-Pin' } }), { status: 401, headers: { 'Content-Type': 'application/json' } });
+      return new Response(JSON.stringify({ world: { id: 'w' }, member: null }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }) as typeof fetch;
+  };
+  it('a PIN keel refuses is not kept; one it takes is', async () => {
+    whoami('4826');
+    expect(await session.pinMatches('raised', '1111')).toBe(false);
+    expect(await session.pinMatches('raised', '4826')).toBe(true);
+    expect(sent.map(s => s.pin)).toEqual(['1111', '4826']);
+  });
+  it('a 401 at open from a wrong kept PIN drops the PIN and keeps the key', async () => {
+    session.setPin('9999');
+    whoami('4826');
+    expect(await session.pinRefused('raised')).toBe(true);
+    expect(kept().keys.raised).toBe(MINTED_WRITE);
+    expect(session.pin).toBe('');
+    // No PIN kept now: nothing to blame on it.
+    expect(await session.pinRefused('raised')).toBe(false);
+  });
+  it('a key keel refuses without the PIN is the key, not the PIN', async () => {
+    session.setPin('4826');
+    whoami('4826', false);
+    expect(await session.pinRefused('raised')).toBe(false);
+    expect(session.pin).toBe('4826');
   });
 });
