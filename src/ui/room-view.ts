@@ -158,7 +158,7 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
     const back = takeDraft(room.world.id);
     if (back) {
       text.value = back;
-      notice('Your line is back in the box. What it answered, its room and its files did not come along: choose them again before you send.');
+      notice('Your line is back in the box. Its files did not come along, and it goes to the room on screen: check where it goes before you send.');
     }
   }
   const sendBtn = h('button', { class: 'btn std', type: 'submit' }, 'Send');
