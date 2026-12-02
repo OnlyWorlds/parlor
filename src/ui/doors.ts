@@ -203,14 +203,32 @@ export function worldsView(root: HTMLElement, onOpen: (w: AccountWorld) => void,
   const section = (label: string, ws: AccountWorld[]) => ws.length
     ? h('section', { class: 'wsec' }, h('p', { class: 'wlabel' }, label), h('ul', { class: 'worlds wgrid' }, ws.map(cardFor)))
     : null;
-  session.worlds().then(worlds => {
+  // Read again when the page comes back into view (a world made on onlyworlds.com meanwhile, a role
+  // changed), and redrawn only when what it shows moved: a press must not land on a rebuilt card.
+  let shown = '';
+  const readList = () => session.worlds().then(worlds => {
+    const key = JSON.stringify(worlds.map(w => [w.id, w.name, w.role, w.member_role]));
+    if (key === shown) return;
+    shown = key;
     if (!worlds.length) {
-      clear(list, h('p', { class: 'sys' }, 'No worlds yet. Join one with an invite link below.'));
+      // A stranger who came to open a room of their own: their own world is made on onlyworlds.com.
+      clear(list, h('p', { class: 'sys', 'data-part': 'no-worlds' }, 'No worlds yet. ',
+        h('a', { href: `${SITE}/account/worlds/new`, target: '_blank', rel: 'noopener' }, 'Make one on onlyworlds.com'),
+        ', then come back to this page: every world you have opens here with a room. Or join someone else\'s with an invite link below.'));
       return;
     }
     const { own, shared } = splitWorlds(worlds);
     clear(list, section('Your worlds', own), section('Shared with you', shared));
-  }).catch(() => clear(list, h('p', { class: 'problem' }, 'Your worlds could not be read. Sign out and in again.')));
+  }).catch(() => {
+    if (shown) return; // a later read that fails keeps the list already shown
+    clear(list, h('p', { class: 'problem' }, 'Your worlds could not be read. Sign out and in again.'));
+  });
+  void readList();
+  const onVisible = () => {
+    if (!list.isConnected) { document.removeEventListener('visibilitychange', onVisible); return; }
+    if (document.visibilityState === 'visible') void readList();
+  };
+  document.addEventListener('visibilitychange', onVisible);
 }
 
 function roleWords(r: AccountWorld['member_role']): string {

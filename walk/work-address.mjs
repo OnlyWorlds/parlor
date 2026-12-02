@@ -86,7 +86,7 @@ async function walk(engine, tag) {
   await ctx.addInitScript(([token, world]) => {
     // Only on the parlor's origin (about:blank between pages has no storage to read).
     if (location.origin !== 'https://parlor.onlyworlds.com') return;
-    if (!localStorage.getItem('parlor.session.v1')) localStorage.setItem('parlor.session.v1', JSON.stringify({ token, login: 'wren', accountId: 'acc-1', keys: { [world]: 'ow_k_' + 'x'.repeat(40) } }));
+    if (!localStorage.getItem('parlor.session.v1')) localStorage.setItem('parlor.session.v1', JSON.stringify({ token, login: 'wren', accountId: 'acc-1', pin: '1234', keys: { [world]: 'ow_k_' + 'x'.repeat(40) } }));
   }, [TOKEN, WORLD]);
 
   const hash = () => page.evaluate(() => location.hash);

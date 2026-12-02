@@ -104,7 +104,7 @@ async function walk(engine, tag) {
   await ctx.route(`${PROD}/**`, async r => r.fulfill(serve(new URL(r.request().url()).pathname)));
   await ctx.addInitScript(([token, w]) => {
     if (location.origin !== 'https://parlor.onlyworlds.com') return;
-    if (!localStorage.getItem('parlor.session.v1')) localStorage.setItem('parlor.session.v1', JSON.stringify({ token, login: 'wren', accountId: 'acc-1', keys: { [w]: 'ow_k_' + 'x'.repeat(40) } }));
+    if (!localStorage.getItem('parlor.session.v1')) localStorage.setItem('parlor.session.v1', JSON.stringify({ token, login: 'wren', accountId: 'acc-1', pin: '1234', keys: { [w]: 'ow_k_' + 'x'.repeat(40) } }));
   }, [TOKEN, WORLD]);
 
   const card = page.locator('aside[data-part="element-card"]');

@@ -67,7 +67,9 @@ export function problemLine(err: unknown, doing: string): string {
   if (err instanceof OwNetworkError) return `OnlyWorlds could not be reached while ${doing}. Check your connection; nothing was lost.`;
   if (err instanceof OwApiError || (err && typeof err === 'object' && 'status' in err)) {
     const e = err as { status: number; code?: string | null };
-    if (e.status === 401) return `Your PIN did not match while ${doing}. Check your PIN on Your worlds.`;
+    if (e.status === 401) return session.pin
+      ? `Your PIN did not match while ${doing}. Check your PIN on Your worlds.`
+      : `Writing needs your account PIN, and this browser keeps none yet, so nothing was written while ${doing}. Type your PIN in the room, or on Your worlds.`;
     if (e.code === 'not_author') return 'Only the person who made it can change that.';
     // The web host's refusal, before the API saw it: not the seat (its own words, nothing was written).
     if (isHostRefusal(err)) return hostLine(err, 'this', 'Nothing was written.', doing);
@@ -199,6 +201,14 @@ export class Room {
   /** My Character for `narrator` and `actor`: the roster's, else the one I made here, else none. */
   myCharacter(): string | null {
     return this.me.character ?? this.members().get(this.meBy)?.id ?? null;
+  }
+
+  /**
+   * True when a person's seat holds a write key and this browser keeps no PIN: keel would refuse
+   * every write, so the room asks for the PIN before anything is written.
+   */
+  needsPin(): boolean {
+    return this.canWrite && this.me.kind !== 'agent' && !session.pin;
   }
 
   /** True when the room cannot name me yet: a person (the host too) with no Character of any kind. */

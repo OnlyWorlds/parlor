@@ -224,23 +224,35 @@ class Session {
   }
 
   /**
-   * A client on this person's own seat in a world: a key minted once for this
-   * browser and kept. A guest gets a read key; everyone else a write key, which
-   * writes with the account's PIN.
+   * A client on this person's own seat in a world. A write key is minted once for
+   * this browser and kept; it writes with the account's PIN. A read key (a guest's,
+   * or an account with no PIN yet) is kept apart, and every open asks again whether
+   * the seat may now hold a write key: a guest the host raises to member, or an
+   * account that has since set its PIN, writes at its next open.
    */
   async worldClient(world: AccountWorld): Promise<OwV2Client> {
     if (!this.s) throw new Error('not signed in');
-    let key = this.s.keys[world.id];
+    let key: string | undefined = this.s.keys[world.id];
+    if (key && detectKeyKind(key) === 'read') {
+      // A guest's read key, kept here by a build before this one: asked again below.
+      this.s.readKeys ??= {};
+      this.s.readKeys[world.id] = key;
+      delete this.s.keys[world.id];
+      key = undefined;
+    }
     if (!key) {
       const guest = world.role === 'collaborator' && world.member_role === 'guest';
-      try {
-        key = await this.mint(world.id, guest ? 'read' : 'write');
-        this.s.keys[world.id] = key;
-        delete this.s.readKeys?.[world.id];
-      } catch (err) {
-        // An account with no PIN cannot hold a write key (409 pin_required): it
-        // reads with a read key, and the next open asks for a write key again.
-        if (!(err instanceof OwApiError && err.isPinRequired)) throw err;
+      if (!guest) {
+        try {
+          key = await this.mint(world.id, 'write');
+          this.s.keys[world.id] = key;
+          delete this.s.readKeys?.[world.id];
+        } catch (err) {
+          // An account with no PIN cannot hold a write key (409 pin_required): it reads below.
+          if (!(err instanceof OwApiError && err.isPinRequired)) throw err;
+        }
+      }
+      if (!key) {
         this.s.readKeys ??= {};
         key = this.s.readKeys[world.id] ?? await this.mint(world.id, 'read');
         this.s.readKeys[world.id] = key;

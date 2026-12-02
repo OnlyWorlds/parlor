@@ -17,6 +17,7 @@ import { CompletionFailed, DoneFailed, DoneNoReport, ItemMoved, KeeperOnly, Repo
 import { doorLine } from '../parlor/roster';
 import { releasedHash, releasesAddress, workArrival, WORK_NOT_HERE, WORK_READ_ONLY, type WorkArrival } from '../parlor/address';
 import { h, clear, notice, hhmm } from './dom';
+import { session } from '../parlor/session';
 import { WAYMARK_SETTLED, focusWaymark, markSet, waymarkFocusIn, waymarkPlan, waymarkSlot, waymarkOpenIn } from './waymark';
 import { afterPress } from './press';
 import { OwNetworkError, fieldLabel, fileKindOf, isOpenWork, type OwWorldFileRow } from '@onlyworlds/sdk';
@@ -45,6 +46,7 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
   const lines = h('div', { class: 'lines', 'aria-live': 'polite' });
   const roomHead = h('div');
   const nameCard = nameForm();
+  const pinCard = pinForm();
   const host = h('div');
   const work = h('div');
   let picks: string[] = [];
@@ -771,7 +773,7 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
   const hostWrap = h('div', { class: 'host-wrap', 'data-part': 'host-panel', hidden: true }, host);
 
   // -------------------------------------------------- the layout
-  const roomPane = h('section', { class: 'pane room-col', 'aria-label': 'Room' }, whoLine, hostWrap, roomHead, roomNotes, nameCard, stage, elCard, room.canWrite ? completeCard : null, room.canWrite ? replyBar : null, room.canWrite ? reportNote : null, room.canWrite ? keeperPart : null, room.canWrite ? chips : null, room.canWrite ? send : null, viewer);
+  const roomPane = h('section', { class: 'pane room-col', 'aria-label': 'Room' }, whoLine, hostWrap, roomHead, roomNotes, pinCard, nameCard, stage, elCard, room.canWrite ? completeCard : null, room.canWrite ? replyBar : null, room.canWrite ? reportNote : null, room.canWrite ? keeperPart : null, room.canWrite ? chips : null, room.canWrite ? send : null, viewer);
   const workPane = h('section', { class: 'pane side off', 'aria-label': 'Panel' }, workTabs, crewList, workList, workForm, changeList, work, specForm, board, boardForm, designList);
   const tabRoom = h('button', { type: 'button', 'aria-selected': 'true', onclick: () => phoneTab('room') }, 'Room');
   const tabWork = h('button', { type: 'button', 'aria-selected': 'false', onclick: () => phoneTab('work') }, 'Crew and work');
@@ -1136,9 +1138,12 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
         ? 'You can read the talk in this room: the lines of the latest sitting someone has written in. A watcher is not shown the sitting itself, its specs, its votes or its board.'
         : room.role !== 'watcher' && room.me.scope === 'read'
           ? 'You can read this room. To write in it, your account needs a PIN: set one on onlyworlds.com under Account settings, then open the room again.'
-          : 'You can read this room.'));
+          : 'You can read this room. To write here, ask the host to make you a contributor: they change your role on onlyworlds.com, under this world\'s Access, and the room lets you write the next time you open it.'));
     }
-    nameCard.hidden = !room.needsName();
+    // No PIN kept: the PIN first, since the name and every line would be refused without it.
+    pinCard.hidden = !room.needsPin();
+    nameCard.hidden = !room.needsName() || room.needsPin();
+    send.hidden = room.needsPin();
     const seat = space === 'team' ? null : seatsNow.get(space) ?? null;
     const ls = room.lines();
     const shownLines: Threaded[] = seat?.character ? seatRoom(ls, seat.character) : thread(ls);
@@ -1401,6 +1406,12 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
       room.roster && !shut.has('beasts') ? (crewNow.beasts.length ? crewNow.beasts.map(b => crewRow(b, null)) : h('p', { class: 'sys none-yet' }, 'No AI of its own here yet.')) : null,
       room.roster ? sec('people', 'People and their AIs') : null,
       room.roster && !shut.has('people') ? crewNow.people.flatMap(person) : null,
+      // The owner lets people in on onlyworlds.com; the room says where, and which role writes here.
+      room.world.role === 'owner'
+        ? h('p', { class: 'sys let-in', 'data-part': 'let-in' },
+          h('a', { href: `https://www.onlyworlds.com/account/worlds/${encodeURIComponent(room.world.id)}#access`, target: '_blank', rel: 'noopener' }, 'Let someone in'),
+          ' on onlyworlds.com, under this world\'s Access. Choose contributor for someone who should write here: a guest can only read.')
+        : null,
     );
     refocus(crewList, focused);
   }
@@ -1600,6 +1611,26 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
       },
     }, h('label', { for: 'my-name' }, 'What should the room call you? You choose it once; it is saved in this world as your own Character.'),
       h('div', { class: 'row' }, input, h('button', { class: 'btn std', type: 'submit' }, 'Save')));
+  }
+
+  /** The account PIN, asked in the room when none is kept; the room opens again to write with it. */
+  function pinForm(): HTMLElement {
+    const input = h('input', { id: 'room-pin', type: 'password', inputmode: 'numeric', autocomplete: 'off', maxlength: 4 });
+    return h('form', {
+      class: 'card',
+      hidden: true,
+      'data-part': 'room-pin',
+      onsubmit: (e: Event) => {
+        e.preventDefault();
+        if (!/^\d{4}$/.test(input.value.trim())) {
+          notice('Your PIN is four digits.', true);
+          return;
+        }
+        session.setPin(input.value);
+        location.reload();
+      },
+    }, h('label', { for: 'room-pin' }, 'Writing here needs your account PIN, once: the four digits you chose on onlyworlds.com. It is kept in this browser.'),
+      h('div', { class: 'row' }, input, h('button', { class: 'btn std', type: 'submit' }, 'Keep')));
   }
 
   async function hide(id: string, on: boolean, type = 'narrative') {
