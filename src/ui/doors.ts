@@ -4,7 +4,7 @@
  */
 
 import { OwV2Client, type OwJoinPreview } from '@onlyworlds/sdk';
-import { apiBase, session, signInLine, joinCodeIn, type AccountWorld } from '../parlor/session';
+import { apiBase, session, signInLine, joinCodeIn, SignedOutElsewhere, ELSEWHERE_LINE, type AccountWorld } from '../parlor/session';
 import { beginOnlyWorldsSignIn, canSignInWithOnlyWorlds, NEEDS_CONNECTION_LINE, NO_STORAGE_LINE, type Resume } from '../parlor/signin';
 import { splitWorlds } from '../parlor/worlds';
 import { h, clear, initial } from './dom';
@@ -117,6 +117,15 @@ export function signInView(root: HTMLElement, preview: OwJoinPreview | null, onI
   }
 }
 
+/** Signed out in another tab, or another account signed in there: what happened, and Reload, since only a reload shows which. */
+export function elsewhereView(root: HTMLElement, lead: string): void {
+  const reload = h('button', { class: 'btn std', type: 'button', 'aria-describedby': 'moved-why', onclick: () => { location.reload(); } }, 'Reload');
+  clear(root, h('div', { class: 'center' }, h('div', { class: 'land' },
+    h('p', { class: 'problem', role: 'alert', id: 'moved-why' }, lead + ELSEWHERE_LINE),
+    h('div', { class: 'btns' }, reload))));
+  reload.focus();
+}
+
 /**
  * An invite a signed-in browser meets (contract P6): a person's invite is spent by its first join,
  * and the account may be the one the browser chose, so the join is asked, naming who.
@@ -182,8 +191,10 @@ export function worldsView(root: HTMLElement, onOpen: (w: AccountWorld) => void,
       try {
         const joined = await session.join(code);
         onJoined(joined.worldId);
-      } catch {
-        problem.textContent = 'That invite link did not work. It may be used up or out of date: ask the host for a new one.';
+      } catch (err) {
+        problem.textContent = err instanceof SignedOutElsewhere
+          ? `The invite was not used. ${ELSEWHERE_LINE}`
+          : 'That invite link did not work. It may be used up or out of date: ask the host for a new one.';
         problem.hidden = false;
       }
     },

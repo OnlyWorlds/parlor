@@ -92,8 +92,8 @@ describe('newLineAt', () => {
 describe('the room reads a talk on a design', () => {
   const line = (id: string, over: Partial<El>): El => ({ id, type: 'narrative', name: id, supertype: 'Message', story: id, [ROOM_MARK]: WORLD, created_at: `2026-11-18T10:0${id.length}:00Z`, ...over } as El);
   function room(els: El[]): Room {
-    const R = Room as unknown as new (w: unknown, c: OwV2Client) => Room;
-    const r = new R({ id: WORLD, name: 'Team ground' }, {} as OwV2Client);
+    const R = Room as unknown as new (w: unknown, c: OwV2Client, mine: () => boolean) => Room;
+    const r = new R({ id: WORLD, name: 'Team ground' }, {} as OwV2Client, () => true);
     r.me = { role: 'owner', scope: 'write', membership: null } as unknown as OwMe;
     r.role = roomRole('owner');
     for (const el of els) (r.els as Map<string, El>).set(el.id, el);
@@ -156,8 +156,8 @@ describe('a report on a design part (the report profile fourth anchor, ruled 202
 
 describe('answerCounts', () => {
   it('counts each line once per id, as answers() does', () => {
-    const R = Room as unknown as new (w: unknown, c: OwV2Client) => Room;
-    const r = new R({ id: WORLD, name: 'Team ground' }, {} as OwV2Client);
+    const R = Room as unknown as new (w: unknown, c: OwV2Client, mine: () => boolean) => Room;
+    const r = new R({ id: WORLD, name: 'Team ground' }, {} as OwV2Client, () => true);
     const ln = (id: string, over: Partial<El>): El => ({ id, type: 'narrative', name: id, supertype: 'Message', story: id, [ROOM_MARK]: WORLD, ...over } as El);
     for (const el of [ln('a', { objects: ['o-a', 'o-a'] }), ln('b', { relations: ['w1'], constructs: ['c-l'] }), ln('c', { parent_narrative: 'b1' }), ln('d', {})])
       (r.els as Map<string, El>).set(el.id, el);

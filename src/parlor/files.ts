@@ -17,7 +17,7 @@ import {
 import { serialQueue } from './serial';
 import { hostLine, isHostRefusal } from './host';
 import { byCodePoint, earlierFirst } from './when';
-import { pinWasRefused, session } from './session';
+import { pinWasRefused, session, SignedOutElsewhere, ELSEWHERE_LINE } from './session';
 
 /** keel's 25 MB is binary: 26,214,400 bytes. */
 export const MAX_BYTES = 25 * 1024 * 1024;
@@ -67,6 +67,7 @@ const status = (err: unknown): number => (err instanceof OwApiError ? err.status
 /** A refused file in the person's words, and whether Try again can help. Never keel's raw text. */
 export function fileProblem(err: unknown, name: string): { line: string; retry: boolean } {
   const c = code(err);
+  if (err instanceof SignedOutElsewhere) return { line: `${name} was not added. ${ELSEWHERE_LINE}`, retry: false };
   if (err instanceof OwNetworkError) return { line: `${name} was not added: OnlyWorlds could not be reached.`, retry: true };
   if (c === 'file_too_large' || c === 'too_large') return { line: `${name} was not added: a file can be at most 25 MB.`, retry: false };
   if (c === 'files_full') return { line: `${name} was not added: this world's files are full (250 MB). Remove a file, or ask the owner.`, retry: false };
@@ -126,7 +127,9 @@ export class RoomFiles {
   private seen: IntersectionObserver | null = null;
   private watched = new Map<Element, OwWorldFileRow>();
 
-  constructor(private readonly client: Client, private readonly onChange: () => void, private readonly visible: () => boolean = () => true) {}
+  /** `mine`: whether this tab's sign-in is still the browser's, asked before each file is sent or removed. */
+  constructor(private readonly client: Client, private readonly onChange: () => void, private readonly mine: () => boolean,
+    private readonly visible: () => boolean = () => true) {}
 
   start(): void {
     void this.read();
@@ -246,6 +249,7 @@ export class RoomFiles {
   private async send(p: Pending): Promise<void> {
     if (this.closed) return;
     try {
+      if (!this.mine()) throw new SignedOutElsewhere();
       if (!p.ticket) {
         p.ticket = await this.client.createFileTicket('narrative', p.lineId, { name: p.name, size: p.size });
         p.fileIds.push(p.ticket.file_id);
@@ -303,6 +307,7 @@ export class RoomFiles {
   }
 
   async remove(row: OwWorldFileRow): Promise<void> {
+    if (!this.mine()) throw new SignedOutElsewhere();
     try {
       await this.client.removeFile('narrative', row.element_id, row.id);
     } catch (err) {

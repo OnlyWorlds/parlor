@@ -9,7 +9,7 @@ import { cardable, type CardModel } from './element-card';
 import { RoomFeed, type Removal } from './feed';
 import { serialQueue } from './serial';
 import { newestFirst } from './when';
-import { session, pinWasRefused, KEPT_REMOVALS, type AccountWorld } from './session';
+import { session, pinWasRefused, KEPT_REMOVALS, SignedOutElsewhere, ELSEWHERE_LINE, type AccountWorld } from './session';
 import {
   OWNER, type El, type Switches, type Kind, type BoardColour, readLines, readLinesAsGiven, orderLines, readHearts, readSpecs, readVotes,
   readSittings, readCharter, readMemberCharacters, linesOfSitting, linesOfUnseenSitting, myHearts, tally, newSpec, newHeart,
@@ -64,6 +64,7 @@ function newestOf<T extends { at: string }>(xs: T[]): T | null {
 
 /** A refusal in the person's words. Never keel's raw text. */
 export function problemLine(err: unknown, doing: string, kind: 'write' | 'read' = 'write'): string {
+  if (err instanceof SignedOutElsewhere) return `Nothing was changed. ${ELSEWHERE_LINE}`;
   if (err instanceof OwNetworkError) return `OnlyWorlds could not be reached while ${doing}. Check your connection; nothing was lost.`;
   if (err instanceof OwApiError || (err && typeof err === 'object' && 'status' in err)) {
     const e = err as { status: number; code?: string | null };
@@ -98,9 +99,10 @@ export class Room {
   /** The files on the room's lines (keel's files lane; the feed never sees a file arrive). */
   readonly files: RoomFiles;
 
-  private constructor(readonly world: AccountWorld, readonly client: OwV2Client) {
+  /** `mine`: whether this tab's sign-in is still the browser's, asked at each write's turn. */
+  private constructor(readonly world: AccountWorld, readonly client: OwV2Client, private readonly mine: () => boolean) {
     this.feed = new RoomFeed(client, () => document.visibilityState === 'hidden');
-    this.files = new RoomFiles(client, () => this.feed.changed(), () => document.visibilityState === 'visible');
+    this.files = new RoomFiles(client, () => this.feed.changed(), () => this.allowed(), () => document.visibilityState === 'visible');
   }
 
   /** The lines the room has held: a new one may bring files after it (its writer's upload follows the line). */
@@ -113,7 +115,7 @@ export class Room {
 
   static async open(world: AccountWorld): Promise<Room> {
     const client = await session.worldClient(world);
-    const room = new Room(world, client);
+    const room = new Room(world, client, () => session.stillMine());
     room.me = await client.me();
     room.role = roomRole(room.me.role);
     // The world's Charter as the front door names it, read once here; the feed's read stands in where it names none.
@@ -141,6 +143,8 @@ export class Room {
 
   private onVisible = (): void => {
     if (document.visibilityState === 'visible') {
+      // Back on a tab whose sign-in moved meanwhile: the page gives way now, not at the next press.
+      if (!this.allowed('return')) return;
       this.feed.poke();
       void this.refreshRoster();
       void this.loadHidden();
@@ -542,8 +546,31 @@ export class Room {
 
   // ------------------------------------------------------------ writes
 
-  /** Every write, one at a time in the order asked; each reads the room when its turn comes. */
-  private serial = serialQueue();
+  /**
+   * Told when this tab's sign-in has moved: a write was refused (`write`), or the person came back to the tab
+   * (`return`). The page gives way to a reload.
+   */
+  onMoved: ((cause: 'write' | 'return') => void) | null = null;
+
+  /** Whether this tab's sign-in is still the browser's, asked before each write and on a return; onMoved hears a no. */
+  private allowed = (cause: 'write' | 'return' = 'write'): boolean => {
+    if (this.mine()) return true;
+    // The page's answer to a moved sign-in never takes the refusal's place.
+    try { this.onMoved?.(cause); } catch { /* the refusal stands */ }
+    return false;
+  };
+
+  /**
+   * Every write, one at a time in the order asked; each reads the room when its turn comes. None starts
+   * once this tab's sign-in has moved (signed out in another tab, or another account signed in there):
+   * the room's key would still write, as the account that left. A job already under way finishes, so a
+   * write of several steps is never left half done.
+   */
+  private queue = serialQueue();
+  private serial = <T>(job: () => Promise<T>): Promise<T> => this.queue(() => {
+    if (!this.allowed()) throw new SignedOutElsewhere();
+    return job();
+  });
 
   /**
    * The mark for a line, a board entry or a work item: the newest sitting when the write's turn comes (never the one

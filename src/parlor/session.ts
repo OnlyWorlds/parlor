@@ -105,6 +105,9 @@ export class SignedOutElsewhere extends Error {
   }
 }
 
+/** What a tab whose sign-in moved says, at an open, a write and a join: only a reload shows who is signed in now. */
+export const ELSEWHERE_LINE = 'This browser was signed out in another tab, or signed in there as someone else. Reload to see who is signed in here.';
+
 /** Two records of one account: the id keel named when both have one, else the same token. */
 function sameAccount(a: Stored, b: Stored): boolean {
   return a.accountId && b.accountId ? a.accountId === b.accountId : a.token === b.token;
@@ -217,6 +220,14 @@ class Session {
     return true;
   }
 
+  /**
+   * Whether this tab's sign-in is still the browser's, asked before every write an open room sends and
+   * before a join: false once it signed out, or another tab signed out or signed in as someone else.
+   */
+  stillMine(): boolean {
+    return this.refresh();
+  }
+
   readOnlyBecause(worldId: string): ReadOnlyWhy | null {
     return this.readOnly.get(worldId) ?? null;
   }
@@ -311,6 +322,8 @@ class Session {
 
   /** Accept an invite link's code as this account: the person's own seat in that world. */
   async join(code: string): Promise<{ worldId: string; worldName: string }> {
+    // An invite is spent once: never by a sign-in that is no longer this browser's.
+    if (!this.refresh() || !this.s) throw new SignedOutElsewhere();
     try {
       const m = await this.account().acceptJoin(code);
       return { worldId: m.world_id, worldName: m.world_name };

@@ -63,8 +63,8 @@ const keel = {
 
 type Role = 'owner' | 'co_builder' | 'contributor' | 'guest';
 function room(role: Role, els: El[], character: string | null = 'c-me'): Room {
-  const R = Room as unknown as new (w: unknown, c: OwV2Client) => Room;
-  const r = new R({ id: WORLD, name: 'Team ground' }, keel as unknown as OwV2Client);
+  const R = Room as unknown as new (w: unknown, c: OwV2Client, mine: () => boolean) => Room;
+  const r = new R({ id: WORLD, name: 'Team ground' }, keel as unknown as OwV2Client, () => true);
   r.me = { role, scope: role === 'guest' ? 'read' : 'write', membership: role === 'owner' ? null : 'm-1', character } as unknown as OwMe;
   r.role = roomRole(role);
   for (const el of els) (r.els as Map<string, El>).set(el.id, { ...el });

@@ -129,8 +129,8 @@ function served(world: World, reader: string, makerOfHidden = false): El[] {
 const ROLE: Record<string, string> = { owner: 'owner', contributor: 'contributor', guest: 'guest' };
 /** A Room for the seat, its feed what that seat is served; keel's front door is not played (charterAtOpen null). */
 function seatRoom(world: World, reader: string, els: El[]): Room {
-  const R = Room as unknown as new (w: unknown, c: OwV2Client) => Room;
-  const r = new R({ id: 'w', name: 'Design ground' }, {} as OwV2Client);
+  const R = Room as unknown as new (w: unknown, c: OwV2Client, mine: () => boolean) => Room;
+  const r = new R({ id: 'w', name: 'Design ground' }, {} as OwV2Client, () => true);
   const role = ROLE[world.readers[reader].rung];
   r.me = { role, scope: role === 'guest' ? 'read' : 'write', membership: role === 'owner' ? null : 'm-1' } as unknown as OwMe;
   r.role = roomRole(role);

@@ -31,8 +31,8 @@ const keel = {
 
 type Role = 'owner' | 'contributor' | 'guest';
 function room(role: Role): Room {
-  const R = Room as unknown as new (w: unknown, c: OwV2Client) => Room;
-  const r = new R({ id: WORLD, name: 'Team ground' }, keel as unknown as OwV2Client);
+  const R = Room as unknown as new (w: unknown, c: OwV2Client, mine: () => boolean) => Room;
+  const r = new R({ id: WORLD, name: 'Team ground' }, keel as unknown as OwV2Client, () => true);
   r.me = { role, scope: role === 'guest' ? 'read' : 'write', membership: role === 'owner' ? null : 'm-1', character: 'c-me' } as unknown as OwMe;
   r.role = roomRole(role);
   return r;

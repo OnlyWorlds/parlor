@@ -233,6 +233,49 @@ async function walk(engine, tag) {
   await settle(500);
   check(tag, (await page.locator('.wtabs [data-tab="crew"]').getAttribute('aria-selected')) === 'true' && (await here().count()) === 0 && !(await replyBar().isVisible()), 'the room\'s own address: the room as it always opened');
 
+  // 11. Two tabs of one browser: the room stays open in the first while the second signs out, then holds another
+  // account. A line from the first is never sent then: the room gives way to Reload, its line kept for the reload and
+  // back in the box after it; with the same account back, the line goes.
+  await fresh(`${PROD}/#/w/${WORLD}`);
+  const other = await ctx.newPage();
+  await other.goto(`${PROD}/`);
+  const STORE = 'parlor.session.v1';
+  const kept = await other.evaluate(k => localStorage.getItem(k), STORE);
+  const store = v => other.evaluate(([k, v]) => { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); }, [STORE, v]);
+  const moved = () => page.getByText('signed out in another tab, or signed in there as someone else', { exact: false }).first();
+  const reloadBtn = () => page.getByRole('button', { name: 'Reload', exact: true });
+  const sendLine = async words => { await composer().fill(words); await composer().press('Enter'); };
+  const gaveWay = async () => await moved().waitFor({ state: 'visible', timeout: 5000 }).then(() => true, () => false)
+    && await reloadBtn().isVisible() && (await composer().count()) === 0;
+  const before = keel.posts;
+  await store(null);
+  await sendLine('after a sign-out in the other tab');
+  check(tag, await gaveWay(), 'signed out in the other tab: the room gives way to Reload, saying the sign-in moved');
+  await settle(800);
+  check(tag, keel.posts === before, `and nothing was sent (${keel.posts - before} sent)`);
+  await store(kept);
+  // Reloaded on another seat (another account's membership in this world): the kept line is not that seat's.
+  keel.me = { ...keel.me, membership: 'm-2' };
+  await reloadBtn().click();
+  await roomOpen();
+  check(tag, (await composer().inputValue()) === '', `on another seat, the kept line does not come back (${await composer().inputValue() || 'empty'})`);
+  keel.me = { ...keel.me, membership: 'm-1' };
+  await page.reload();
+  await roomOpen();
+  check(tag, (await composer().inputValue()) === 'after a sign-out in the other tab', `on its own seat, the line is back in the box (${await composer().inputValue()})`);
+  await store(JSON.stringify({ token: 'ow_a_' + 'z'.repeat(40), login: 'bo', accountId: 'acc-2', keys: {} }));
+  await sendLine('after another account in the other tab');
+  check(tag, await gaveWay(), 'another account in the other tab: the room gives way to Reload');
+  await settle(800);
+  check(tag, keel.posts === before, `and nothing was sent (${keel.posts - before} sent)`);
+  await store(kept);
+  await reloadBtn().click();
+  await roomOpen();
+  await sendLine('the same account back');
+  const back = await (async () => { for (let i = 0; i < 50 && keel.posts === before; i++) await settle(100); return keel.posts === before + 1; })();
+  check(tag, back, 'the same account back in the store: the line goes');
+  await other.close();
+
   check(tag, errors.length === 0, `no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
   await browser.close();
 }

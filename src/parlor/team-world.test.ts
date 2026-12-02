@@ -15,7 +15,9 @@ vi.hoisted(() => {
 });
 
 import type { OwMe, OwV2Client } from '@onlyworlds/sdk';
-import { Room } from './room';
+import { Room, problemLine } from './room';
+import { fileProblem } from './files';
+import { SignedOutElsewhere, ELSEWHERE_LINE } from './session';
 import { roomRole } from './roster';
 import type { El } from './shapes';
 
@@ -31,6 +33,7 @@ const fake = {
     return { ...(current?.els.get(id) ?? {}), id, type, ...body };
   },
   async create(type: string, body: Record<string, unknown>) {
+    duringCreate?.();
     const id = `new-${calls.length}`;
     calls.push({ op: 'create', type, id, body });
     return { ...body, id, type } as El;
@@ -39,8 +42,8 @@ const fake = {
 };
 
 function room(opts: { charter?: boolean; sitting?: Partial<El> | null; role?: 'owner' | 'contributor' } = {}): Room {
-  const R = Room as unknown as new (w: unknown, c: OwV2Client) => Room;
-  const r = new R({ id: WORLD, name: 'Team ground' }, fake as unknown as OwV2Client);
+  const R = Room as unknown as new (w: unknown, c: OwV2Client, mine: () => boolean) => Room;
+  const r = new R({ id: WORLD, name: 'Team ground' }, fake as unknown as OwV2Client, () => mineNow);
   const role = opts.role ?? 'owner';
   r.me = { role, scope: 'write', membership: role === 'owner' ? null : 'm-1', character: 'c-me' } as unknown as OwMe;
   r.role = roomRole(role);
@@ -55,7 +58,55 @@ function room(opts: { charter?: boolean; sitting?: Partial<El> | null; role?: 'o
 
 const settle = () => new Promise(res => setTimeout(res, 0));
 
-beforeEach(() => { calls = []; });
+/** Whether the room's sign-in is still this browser's (session.stillMine in the app). */
+let mineNow = true;
+let duringCreate: (() => void) | null = null;
+beforeEach(() => { calls = []; mineNow = true; duringCreate = null; });
+
+describe('a room whose sign-in moved (signed out in another tab, or another account there)', () => {
+  it('sends no write, and says so in the moved sign-in\'s words', async () => {
+    const r = room({ charter: true, sitting: { subtype: 'Vote', x_parlor_hearts_on: true } });
+    mineNow = false;
+    const err = await r.post('hello').catch(e => e);
+    expect(err).toBeInstanceOf(SignedOutElsewhere);
+    expect(problemLine(err, 'sending your line')).toBe(`Nothing was changed. ${ELSEWHERE_LINE}`);
+    await expect(r.raise('Waits', '', 'red', null)).rejects.toBeInstanceOf(SignedOutElsewhere);
+    await expect(r.setSwitch('voting', true)).rejects.toBeInstanceOf(SignedOutElsewhere);
+    await expect(r.endWorkshop()).rejects.toBeInstanceOf(SignedOutElsewhere);
+    expect(calls).toEqual([]);
+  });
+
+  it('is asked at each write\'s turn: a write queued behind one that was still allowed sends nothing', async () => {
+    const r = room({ charter: true });
+    // The sign-in moves while the first write is under way.
+    duringCreate = () => { mineNow = false; };
+    const first = r.post('one');
+    const second = r.post('two');
+    await first;
+    await expect(second).rejects.toBeInstanceOf(SignedOutElsewhere);
+    expect(calls).toHaveLength(1);
+    expect(String(calls[0].body.story)).toContain('one');
+  });
+
+  it('tells the page, so it can give way to a reload; a room still signed in tells nothing', async () => {
+    const r = room({ charter: true });
+    const told: string[] = [];
+    r.onMoved = cause => { told.push(cause); };
+    await r.post('fine');
+    expect(told).toEqual([]);
+    mineNow = false;
+    await r.post('refused').catch(() => undefined);
+    await r.files.remove({ id: 'f1', element_id: 'l1' } as never).catch(() => undefined);
+    expect(told).toEqual(['write', 'write']);
+  });
+
+  it('files: none is sent or removed', async () => {
+    const r = room({ charter: true });
+    mineNow = false;
+    await expect(r.files.remove({ id: 'f1', element_id: 'l1' } as never)).rejects.toBeInstanceOf(SignedOutElsewhere);
+    expect(fileProblem(new SignedOutElsewhere(), 'map.png')).toEqual({ line: `map.png was not added. ${ELSEWHERE_LINE}`, retry: false });
+  });
+});
 
 describe('the sitting mark in a team world', () => {
   it('a line carries the world\'s mark while no workshop runs', async () => {

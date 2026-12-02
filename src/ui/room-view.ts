@@ -16,8 +16,9 @@ import { isAfter } from '../parlor/when';
 import { CompletionFailed, DoneFailed, DoneNoReport, ItemMoved, KeeperOnly, ReportMoved, problemLine, type Room } from '../parlor/room';
 import { doorLine } from '../parlor/roster';
 import { releasedHash, releasesAddress, workArrival, WORK_NOT_HERE, WORK_READ_ONLY, type WorkArrival } from '../parlor/address';
-import { h, clear, notice, hhmm } from './dom';
+import { h, clear, notice as pageNotice, hhmm } from './dom';
 import { session } from '../parlor/session';
+import { elsewhereView } from './doors';
 import { WAYMARK_SETTLED, focusWaymark, markSet, waymarkFocusIn, waymarkPlan, waymarkSlot, waymarkOpenIn } from './waymark';
 import { afterPress } from './press';
 import { OwNetworkError, fieldLabel, fileKindOf, isOpenWork, type OwWorldFileRow } from '@onlyworlds/sdk';
@@ -36,15 +37,19 @@ export interface SignedInAs {
  * `signedInAs`: the room was reached by a sign-in just now, so it names the account (the sign-in gate's G2).
  * `arriveAt`: the work item a work item's address names (`#/w/<world>/work/<id>`): the room opens at it.
  */
-/** A line typed before the PIN was kept, carried across the reload that makes the room write with it (this tab only). */
+/**
+ * A line typed before the PIN was kept, or before a write found the sign-in moved, carried across the reload (this tab
+ * only). Kept under the world and the seat that typed it (`room.meBy`): it comes back only to that seat's room, never
+ * into another account's box one Enter from going out under its name.
+ */
 const DRAFT = 'parlor.draft.';
-function keepDraft(worldId: string, typed: string): void {
-  try { if (typed.trim()) sessionStorage.setItem(DRAFT + worldId, typed); } catch { /* no storage: the line stays unsent */ }
+function keepDraft(worldId: string, who: string, typed: string): void {
+  try { if (typed.trim()) sessionStorage.setItem(`${DRAFT}${worldId}.${who}`, typed); } catch { /* no storage: the line stays unsent */ }
 }
-function takeDraft(worldId: string): string | null {
+function takeDraft(worldId: string, who: string): string | null {
   try {
-    const t = sessionStorage.getItem(DRAFT + worldId);
-    sessionStorage.removeItem(DRAFT + worldId);
+    const t = sessionStorage.getItem(`${DRAFT}${worldId}.${who}`);
+    sessionStorage.removeItem(`${DRAFT}${worldId}.${who}`);
     return t;
   } catch {
     return null;
@@ -137,6 +142,10 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
   let answeredHere = false;
   // Set when the room is left: a late callback of this room (a send that lands after the tab moved on) changes nothing.
   let gone = false;
+  // Once the room has given way to Reload (the sign-in moved), a press's late refusal says nothing over that page. After an
+  // ordinary leave it still speaks: a line that failed after the person left is told, its only sign.
+  let movedAway = false;
+  const notice = (text: string, bad = false): void => { if (!movedAway) pageNotice(text, bad); };
   function leaveAddress(): void {
     if (gone || !addressed) return;
     const was = addressed;
@@ -155,12 +164,27 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
   // A line typed before the PIN was kept comes back into a room that writes, said once; a room that reads
   // only leaves it waiting in this tab for an open that writes.
   if (room.canWrite) {
-    const back = takeDraft(room.world.id);
+    const back = takeDraft(room.world.id, room.meBy);
     if (back) {
       text.value = back;
       notice('Your line is back in the box. Its files did not come along, and it goes to the room on screen: check where it goes before you send.');
     }
   }
+  // A write refused because this tab's sign-in moved (signed out in another tab, or another account there): the room
+  // sends nothing more, so it gives way to the reload that shows who is signed in now, its typed line kept for it.
+  room.onMoved = (cause) => {
+    if (gone) return;
+    movedAway = true;
+    const typed = text.value.trim() !== '';
+    keepDraft(room.world.id, room.meBy, text.value);
+    const kept = !typed ? ''
+      : reporting ? ' Your report\'s words are kept for your own seat as a plain line; its other parts and files are not.'
+      : ' Your line is kept for your own seat, without its files.';
+    // A return to the tab pressed nothing: only a refused write says nothing was changed.
+    const lead = (cause === 'write' ? 'Nothing was changed.' + kept : kept.trim());
+    // The page gives way even if a part of leaving fails: never a room left on screen that refuses every press.
+    try { leave(); } finally { elsewhereView(root, lead ? `${lead} ` : ''); }
+  };
   const sendBtn = h('button', { class: 'btn std', type: 'submit' }, 'Send');
   // Files picked for the next line: shown as chips until Send, then they go with the line.
   let picked: File[] = [];
@@ -1673,7 +1697,7 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
         }
         session.setPin(pin);
         // The room opens again to write with the PIN; a line typed before it comes along (files cannot).
-        keepDraft(room.world.id, text.value);
+        keepDraft(room.world.id, room.meBy, text.value);
         location.reload();
       },
     }, h('label', { for: 'room-pin' }, 'Writing here needs your account PIN, once: the four digits you chose on onlyworlds.com. It is kept in this browser.'),
@@ -2101,7 +2125,8 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
   root.addEventListener(WAYMARK_SETTLED, onSettled);
   const off = room.feed.subscribe(redraw);
   draw();
-  return () => {
+  function leave(): void {
+    if (gone) return;
     gone = true;
     window.removeEventListener('beforeunload', onLeavePage);
     document.removeEventListener('keydown', onKey);
@@ -2114,5 +2139,6 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
     worldMark.dispose();
     mq.removeEventListener('change', onWidth);
     room.close();
-  };
+  }
+  return leave;
 }

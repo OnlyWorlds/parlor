@@ -102,7 +102,7 @@ describe('a line of files', () => {
 describe('sending files', () => {
   it('sends each file once to the line it was given, and lists it when keel does', async () => {
     const k = fakeKeel();
-    const files = new RoomFiles(k as never, () => {});
+    const files = new RoomFiles(k as never, () => {}, () => true);
     files.attach('line-1', [blob('a.png'), blob('b.png')]);
     for (let i = 0; i < 10; i++) await tick();
     expect(k.uploads).toBe(2);
@@ -110,10 +110,21 @@ describe('sending files', () => {
     expect(files.pendingOn('line-1')).toEqual([]);
     files.close();
   });
+  it('a sign-in moved to another tab or account sends no file: no ticket, no bytes, and no Try again', async () => {
+    const k = fakeKeel();
+    let mine = true;
+    const files = new RoomFiles(k as never, () => {}, () => mine);
+    mine = false;
+    files.attach('line-1', [blob('a.png')]);
+    for (let i = 0; i < 10; i++) await tick();
+    const [p] = files.pending;
+    expect([p.state, p.retry, k.tickets, k.uploads]).toEqual(['failed', false, 0, 0]);
+    files.close();
+  });
   it('a lost answer is retried on the same ticket, and the host\'s exists reads as done: one file, never two (I2)', async () => {
     const k = fakeKeel();
     k.loseNextAnswer = true;
-    const files = new RoomFiles(k as never, () => {});
+    const files = new RoomFiles(k as never, () => {}, () => true);
     files.attach('line-1', [blob('a.png')]);
     for (let i = 0; i < 10; i++) await tick();
     const [p] = files.pending;
@@ -130,7 +141,7 @@ describe('sending files', () => {
     const k = fakeKeel();
     // The bytes stored, the answer lost; by Try again the ticket has expired (the host refuses it before looking).
     k.loseNextAnswer = true;
-    const files = new RoomFiles(k as never, () => {});
+    const files = new RoomFiles(k as never, () => {}, () => true);
     files.attach('line-1', [blob('a.png')]);
     for (let i = 0; i < 10; i++) await tick();
     const [p] = files.pending;
@@ -148,7 +159,7 @@ describe('sending files', () => {
   it('Try again goes to the line of the failure, whatever came after (I3)', async () => {
     const k = fakeKeel();
     k.dropNext = true;
-    const files = new RoomFiles(k as never, () => {});
+    const files = new RoomFiles(k as never, () => {}, () => true);
     files.attach('line-1', [blob('a.png')]);
     for (let i = 0; i < 10; i++) await tick();
     files.attach('line-2', [blob('b.png')]);
@@ -161,7 +172,7 @@ describe('sending files', () => {
   });
   it('nothing more is sent once the room has closed (I8)', async () => {
     const k = fakeKeel();
-    const files = new RoomFiles(k as never, () => {});
+    const files = new RoomFiles(k as never, () => {}, () => true);
     files.close();
     files.attach('line-1', [blob('a.png')]);
     for (let i = 0; i < 10; i++) await tick();
@@ -170,7 +181,7 @@ describe('sending files', () => {
 });
 
 describe('who may remove a file (I5)', () => {
-  const files = new RoomFiles(fakeKeel() as never, () => {});
+  const files = new RoomFiles(fakeKeel() as never, () => {}, () => true);
   const me = (role: string, membership: string | null) => ({ role, membership } as OwMe);
   it('the owner and the uploader, on a writing key; nobody on a reading one', () => {
     expect(files.mayRemove(row('f', 'l', 'm-ada'), me('owner', null), true)).toBe(true);
@@ -188,7 +199,7 @@ describe('the code gate\'s races', () => {
     k.stored.set('f9', row('f9', 'line-1'));
     let release: () => void = () => {};
     const slow = { ...k, worldFiles: async () => { const data = [...k.stored.values()]; await new Promise<void>(r => { release = r; }); return { data, used_bytes: 0, cap_bytes: 0 }; } };
-    const files = new RoomFiles(slow as never, () => {});
+    const files = new RoomFiles(slow as never, () => {}, () => true);
     files.rows = [row('f9', 'line-1')];
     const reading = files.read(); // begun while f9 is still stored
     await files.remove(files.rows[0]);
@@ -202,7 +213,7 @@ describe('the code gate\'s races', () => {
     k.loseNextAnswer = true;
     let listFails = false;
     const flaky = { ...k, worldFiles: async () => { if (listFails) throw new OwNetworkError('down', null); return k.worldFiles(); } };
-    const files = new RoomFiles(flaky as never, () => {});
+    const files = new RoomFiles(flaky as never, () => {}, () => true);
     files.attach('line-1', [blob('a.png')]);
     for (let i = 0; i < 10; i++) await tick();
     const [p] = files.pending;
@@ -224,7 +235,7 @@ describe('the code gate\'s races', () => {
     let calls = 0;
     let land: () => void = () => {};
     const late = { ...k, uploadFile: async (...a: Parameters<typeof k.uploadFile>) => { await new Promise<void>(r => { land = r; }); return k.uploadFile(...a); } };
-    const files = new RoomFiles(late as never, () => { calls++; });
+    const files = new RoomFiles(late as never, () => { calls++; }, () => true);
     files.attach('line-1', [blob('a.png')]);
     for (let i = 0; i < 5; i++) await tick();
     const before = calls;

@@ -54,8 +54,8 @@ const fake = {
 };
 
 function room(role: 'owner' | 'co_builder' | 'contributor' = 'owner', scope: 'write' | 'read' = 'write'): Room {
-  const R = Room as unknown as new (w: unknown, c: OwV2Client) => Room;
-  const r = new R({ id: WORLD, name: 'Team ground' }, fake as unknown as OwV2Client);
+  const R = Room as unknown as new (w: unknown, c: OwV2Client, mine: () => boolean) => Room;
+  const r = new R({ id: WORLD, name: 'Team ground' }, fake as unknown as OwV2Client, () => true);
   r.me = { role, scope, membership: role === 'owner' ? null : 'm-1' } as unknown as OwMe;
   r.role = roomRole(role);
   return r;

@@ -101,8 +101,8 @@ describe('cardable: the one test an opener asks', () => {
 
 const WORLD = '0f0f0f0f-0000-4000-8000-00000000a1a1';
 function room(role: 'owner' | 'contributor', els: El[]): Room {
-  const R = Room as unknown as new (w: unknown, c: OwV2Client) => Room;
-  const r = new R({ id: WORLD, name: 'Ground' }, {} as unknown as OwV2Client);
+  const R = Room as unknown as new (w: unknown, c: OwV2Client, mine: () => boolean) => Room;
+  const r = new R({ id: WORLD, name: 'Ground' }, {} as unknown as OwV2Client, () => true);
   r.me = { role, scope: 'write', membership: role === 'owner' ? null : 'm-1', character: null } as unknown as OwMe;
   r.role = roomRole(role);
   for (const el of els) (r.els as Map<string, El>).set(el.id, { ...el });

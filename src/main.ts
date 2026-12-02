@@ -12,7 +12,7 @@ import { session, joinCodeIn, pinWasRefused, SignedOutElsewhere, type AccountWor
 import { isSignInCallback, startSignInCallback, takeResume, applySignInOutcome, type SignInOutcome } from './parlor/signin';
 import { Room, problemLine } from './parlor/room';
 import { readAddress, resumeHashOf } from './parlor/address';
-import { signInView, confirmJoinView, worldsView, previewOf } from './ui/doors';
+import { signInView, confirmJoinView, worldsView, previewOf, elsewhereView } from './ui/doors';
 import { roomView } from './ui/room-view';
 import { h, clear, notice } from './ui/dom';
 import { watchPresses } from './ui/press';
@@ -148,8 +148,14 @@ async function route(): Promise<void> {
       if (overtaken()) return;
       location.hash = `#/w/${joined.worldId}`;
       return;
-    } catch {
+    } catch (err) {
       if (overtaken()) return;
+      if (err instanceof SignedOutElsewhere) {
+        // Not spent: kept for the tab's reload, which asks again as whoever is signed in then.
+        setPendingJoin(code);
+        elsewhereView(root, 'The invite was not used. ');
+        return;
+      }
       notice(STALE_INVITE, true);
     }
   }
@@ -199,17 +205,15 @@ async function openRoom(worldId: string, overtaken: () => boolean, work: string 
     if (pinWrong) session.dropRefusedPin(worldId);
     else if (e.status === 401) session.forgetKey(worldId);
     if (overtaken()) return;
-    // Signed out in another tab, or another account signed in there: only a reload shows which.
-    const elsewhere = err instanceof SignedOutElsewhere;
+    if (err instanceof SignedOutElsewhere) {
+      elsewhereView(root, '');
+      return;
+    }
     clear(root, h('div', { class: 'center' }, h('div', { class: 'land' },
-      h('p', { class: 'problem' }, elsewhere
-        ? 'This browser was signed out in another tab, or signed in there as someone else. Reload to see who is signed in here.'
-        : pinWrong
-          ? 'Your PIN did not match, so this browser no longer keeps it. Open the room again and type it there.'
-          : problemLine(err, 'opening the room', 'read')),
-      h('div', { class: 'btns' }, elsewhere
-        ? h('button', { class: 'btn std', type: 'button', onclick: () => { location.reload(); } }, 'Reload')
-        : h('button', { class: 'btn std', type: 'button', onclick: () => { location.hash = '#/'; } }, 'Your worlds')))));
+      h('p', { class: 'problem' }, pinWrong
+        ? 'Your PIN did not match, so this browser no longer keeps it. Open the room again and type it there.'
+        : problemLine(err, 'opening the room', 'read')),
+      h('div', { class: 'btns' }, h('button', { class: 'btn std', type: 'button', onclick: () => { location.hash = '#/'; } }, 'Your worlds')))));
   }
 }
 

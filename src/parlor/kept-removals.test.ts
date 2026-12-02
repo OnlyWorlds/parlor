@@ -23,8 +23,8 @@ import { session } from './session';
 const WORLD = 'w0000000-0000-0000-0000-000000000001';
 
 function room(membership: string | null): Room {
-  const R = Room as unknown as new (w: unknown, c: OwV2Client) => Room;
-  const r = new R({ id: WORLD, name: 'Team ground' }, {} as OwV2Client);
+  const R = Room as unknown as new (w: unknown, c: OwV2Client, mine: () => boolean) => Room;
+  const r = new R({ id: WORLD, name: 'Team ground' }, {} as OwV2Client, () => true);
   r.me = { role: membership ? 'contributor' : 'owner', scope: 'write', membership } as unknown as OwMe;
   return r;
 }

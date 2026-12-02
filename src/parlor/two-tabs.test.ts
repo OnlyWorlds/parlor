@@ -303,3 +303,48 @@ describe('two tabs of one account', () => {
     expect(kept().readKeys?.w1).toBe(read('o'));
   });
 });
+
+describe('a sign-in that moved stops a join and an open room\'s writes', () => {
+  const CODE = 'ow_j_' + 'q'.repeat(24);
+  /** Every request a tab sends, by method and path. */
+  function spy(): string[] {
+    const sent: string[] = [];
+    const inner = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      sent.push(`${init?.method ?? 'GET'} ${new URL(String(input)).pathname}`);
+      return inner(input, init);
+    }) as typeof fetch;
+    return sent;
+  }
+
+  it('a tab still signed in here joins; one signed out in another tab spends no invite', async () => {
+    const a = await tab();
+    const b = await tab();
+    const sent = spy();
+    expect(a.stillMine()).toBe(true);
+    await a.join(CODE).catch(() => undefined);
+    expect(sent.filter(s => s.startsWith('POST') && s.endsWith('/join'))).toHaveLength(1);
+    b.signOut();
+    expect(a.stillMine()).toBe(false);
+    sent.length = 0;
+    // The type the page reads (each tab is its own module, so by its name).
+    expect((await a.join(CODE).catch((e: Error) => e))?.constructor.name).toBe('SignedOutElsewhere');
+    expect(sent).toEqual([]);
+  });
+
+  it('a tab whose store holds another account now spends no invite', async () => {
+    const a = await tab();
+    store.set(STORE, JSON.stringify({ token: 'ow_a_' + 'z'.repeat(40), login: 'bo', accountId: 'acc-2', keys: {} }));
+    const sent = spy();
+    expect(a.stillMine()).toBe(false);
+    // The type the page reads (each tab is its own module, so by its name).
+    expect((await a.join(CODE).catch((e: Error) => e))?.constructor.name).toBe('SignedOutElsewhere');
+    expect(sent).toEqual([]);
+  });
+
+  it('a newer sign-in of the same account in another tab is still this tab\'s', async () => {
+    const a = await tab();
+    store.set(STORE, JSON.stringify({ token: 'ow_a_' + 'n'.repeat(40), login: 'ada', accountId: 'acc-1', keys: {} }));
+    expect(a.stillMine()).toBe(true);
+  });
+});
