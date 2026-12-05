@@ -7,7 +7,7 @@
  */
 
 import { PHASES, KINDS, BOARD_COLOURS, OWNER, storyStart, saidIn, consequenceLine, maySetDone, answeredWord, readLines, WORK_STATE_WORD, workStateKey, workStateLine, workOffers, isWorkItemPair, isReport, lineName, type Switches, type Kind, type BoardColour, type Line, type ReportPart, type KeeperPart, type AnchorLink, type DesignPart, type El, designLink } from '../parlor/shapes';
-import { roomSeat, seatRoom, thread, heldWork, workLineOf, shownWorkLine, designFolds, bySize, firstLine, seatsByKey, isHiddenPart, hiddenAnswerNote, type Crew, type CrewSeat, type Threaded, type WorkLine } from '../parlor/crew';
+import { roomSeat, seatRoom, thread, threadsByRoot, heldWork, workLineOf, shownWorkLine, designFolds, bySize, firstLine, seatsByKey, isHiddenPart, hiddenAnswerNote, type Crew, type CrewSeat, type Threaded, type WorkLine } from '../parlor/crew';
 import type { CardGroup, CardModel } from '../parlor/element-card';
 import { closeMovesFocus, escapeClosesCard, focusAfterRedraw, foldStays, linkNote, linkPresses, markLines, moreQuestions, questionHref, questionWords, GROUP_TRIMMED, MARK_WORDS, QUESTIONS_SHOWN, SHOW_ALL, SHOW_LESS } from './card-rules';
 import { newestNote } from '../parlor/team';
@@ -1177,13 +1177,14 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
     // A workshop world's room is its sitting's, as it always was: the sitting it shows, and the earlier ones to read.
     clear(roomNotes,
       !room.teamWorld && s && !grouped ? h('div', { class: 'ph' }, sittingHead) : null,
-      !room.teamWorld && (earlier > 0 || room.showSitting)
-        ? h('div', { class: 'sys' }, room.showSitting ? 'An earlier sitting. ' : `${earlier} earlier sitting${earlier === 1 ? '' : 's'}. `,
+      // Keyed on browsing: a sitting browsed and then gone from the room leaves the live room, never "An earlier sitting".
+      !room.teamWorld && (earlier > 0 || room.browsing)
+        ? h('div', { class: 'sys' }, room.browsing ? 'An earlier sitting. ' : `${earlier} earlier sitting${earlier === 1 ? '' : 's'}. `,
           h('button', { class: 'btn quiet', type: 'button', onclick: () => {
-            room.showSitting = room.showSitting ? null : all[Math.max(0, earlier - 1)].id;
+            room.showSitting = room.browsing ? null : all[Math.max(0, earlier - 1)].id;
             stickToEnd = true;
             draw();
-          } }, room.showSitting ? 'Back to now' : 'Show earlier'))
+          } }, room.browsing ? 'Back to now' : 'Show earlier'))
         : null,
     );
     if (!room.canWrite) {
@@ -1201,11 +1202,14 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
     nameCard.hidden = !room.needsName() || room.needsPin();
     const seat = space === 'team' ? null : seatsNow.get(space) ?? null;
     const ls = room.lines();
-    // Grouped: the lines said outside a sitting, then the sitting's own, each threaded within its group.
-    const groups: Array<{ head: string | null; lines: Threaded[] }> = seat?.character
+    // Grouped: the live list threaded once, each thread under the heading of its root's group (outside a sitting, or
+    // the sitting's own), so a reply stays under its parent. The sitting's heading stands even before its first line.
+    const outsideIds = new Set((live?.outside ?? []).map(l => l.id));
+    const byRoot = grouped ? threadsByRoot(ls, l => (outsideIds.has(l.id) ? 0 : 1), 2) : null;
+    const groups: Array<{ head: string | null; lines: Threaded[]; always?: boolean }> = seat?.character
       ? [{ head: null, lines: seatRoom(ls, seat.character, room.els) }]
-      : grouped && live
-        ? [{ head: 'Said outside a sitting', lines: thread(live.outside) }, { head: sittingHead, lines: thread(live.sitting) }]
+      : byRoot
+        ? [{ head: 'Said outside a sitting', lines: byRoot[0] }, { head: sittingHead, lines: byRoot[1], always: true }]
         : [{ head: null, lines: thread(ls) }];
     const shownLines: Threaded[] = groups.flatMap(g => g.lines);
     const entries = new Map<string, { title: string }>(room.board().map(e => [e.id, e]));
@@ -1223,7 +1227,7 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
       return r;
     };
     clear(lines, shownLines.length
-      ? groups.filter(g => g.lines.length).flatMap(g => [...(g.head ? [h('div', { class: 'ph', 'data-part': 'line-group' }, g.head)] : []), ...g.lines.map(row)])
+      ? groups.filter(g => g.lines.length || g.always).flatMap(g => [...(g.head ? [h('div', { class: 'ph', 'data-part': 'line-group' }, g.head)] : []), ...g.lines.map(row)])
       : h('div', { class: 'sys' }, seat ? `No lines to ${seat.name} yet.` : room.canWrite ? 'No lines yet. Say hello.' : 'No lines yet.'));
     refocus(lines, focused);
     drawReportCard(shownLines.map(t => t.line));

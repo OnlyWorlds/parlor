@@ -23,6 +23,7 @@ vi.hoisted(() => {
 import { talksOf, type OwMe, type OwV2Client } from '@onlyworlds/sdk';
 import { Room } from './room';
 import { roomRole } from './roster';
+import { threadsByRoot } from './crew';
 import { hangsOf, linesOfSitting, readLines, type El } from './shapes';
 import room from './fixtures/room.fixture.json';
 import message from './fixtures/message.fixture.json';
@@ -164,6 +165,18 @@ describe('what a workshop world shows (Room.lines): a sitting by its mark, the w
     const g = ownerRoom(els).liveGroups();
     expect({ outside: g?.outside.map(l => l.id), sitting: g?.sitting.map(l => l.id) }).toEqual({ outside: ['w', 'r', 'g'], sitting: ['b'] });
   });
+  it('each thread is drawn under its root\'s group: a reply across the two stays under its parent', () => {
+    // r-in is said in the sitting, answering w (said outside it); r-out is said outside, answering s2a (the sitting's).
+    const more = [...els.filter(e => e.id !== 'r' && e.id !== 'g'),
+      ln('s2a', S2, '2026-12-05T11:05:00Z'), ln('r-in', S2, '2026-12-05T11:15:00Z', 'w'), ln('r-out', WORLD, '2026-12-05T11:25:00Z', 's2a')];
+    const r = ownerRoom(more);
+    const live = r.liveGroups()!;
+    const outside = new Set(live.outside.map(l => l.id));
+    // The split as room-view composes it: the live list threaded once, then each thread by its root.
+    const [out, sit] = threadsByRoot(r.lines(), l => (outside.has(l.id) ? 0 : 1), 2);
+    const drawn = (ts: { line: { id: string }; depth: number }[]) => ts.map(t => `${t.line.id}@${t.depth}`);
+    expect({ outside: drawn(out), sitting: drawn(sit) }).toEqual({ outside: ['w@0', 'r-in@1'], sitting: ['s2a@0', 'r-out@1', 'b@0'] });
+  });
   it('a browsed sitting gone from the room is browsed no longer: the live room, with the world\'s lines', () => {
     const r = ownerRoom(els);
     r.showSitting = 's-removed';
@@ -200,6 +213,13 @@ describe('the climb is read once per state of the room', () => {
     // A change that keeps the count of elements: the feed's own count of changes moves the key.
     r.feed.applyLocal({ ...ln('b', 'gone') } as unknown as El);
     expect(r.answers('B').map(l => l.id)).toEqual(['a']);
+  });
+  it('a work item named twice in relations is one talk, on the line and on every line below it', () => {
+    const W = { id: 'W', type: 'relation', supertype: 'Work item', subtype: 'open', name: 'W', x_room_of: WORLD };
+    const hangs = hangsOf([W, { ...ln('a', 'none'), relations: ['W', 'W'] }, ln('b', 'a')] as unknown as El[]);
+    // The lists as returned, not as a set: each talk once.
+    expect(hangs.get('a')).toEqual([{ type: 'work_item', id: 'W' }]);
+    expect(hangs.get('b')).toEqual([{ type: 'work_item', id: 'W' }]);
   });
   it('a loop of parents: each member reaches the loop\'s union, and a line under the loop its own too', () => {
     const W = { id: 'W', type: 'relation', supertype: 'Work item', subtype: 'open', name: 'W', x_room_of: WORLD };

@@ -143,6 +143,20 @@ export function thread(lines: readonly Line[]): Threaded[] {
 }
 
 /**
+ * Lines threaded once, then each whole thread placed in the group of its root (`groupOf`, 0 to `count` - 1): a reply
+ * stays under its parent whichever group the reply alone would be in. Each group keeps the threads' order.
+ */
+export function threadsByRoot(lines: readonly Line[], groupOf: (l: Line) => number, count: number): Threaded[][] {
+  const out: Threaded[][] = Array.from({ length: count }, () => []);
+  let at = 0;
+  for (const t of thread(lines)) {
+    if (t.depth === 0) at = Math.min(Math.max(groupOf(t.line), 0), count - 1);
+    out[at].push(t);
+  }
+  return out;
+}
+
+/**
  * A seat's room: every room line addressed to the seat's Character (a Message whose `characters` holds it; a report
  * never, whatever it touched), and every line that answers one of them, down the parent chain, whether or not it names
  * the seat again. Threaded, so a reply shows under its parent. The chain goes up through every parent `held` holds

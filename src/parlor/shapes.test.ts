@@ -502,6 +502,15 @@ describe('sittings', () => {
     expect(linesOfUnseenSitting(readLines(els), 'w1').map(l => l.id)).toEqual(['c']);
   });
 
+  it('a watcher sees a line whose mark is a number or a list beside the group: such a mark names no sitting', () => {
+    const at = (id: string, t: string, mark: unknown) => ({ id, type: 'narrative', supertype: 'Message', created_at: t, x_room_of: mark }) as unknown as El;
+    const lines = readLines([at('s', '2026-10-22T10:00:00Z', 's2'), at('num', '2026-10-22T11:00:00Z', 7), at('lst', '2026-10-22T12:00:00Z', ['s2'])]);
+    // Both are marks (the room profile), so both are room lines, in no sitting: a member's live room shows them too.
+    expect(lines.map(l => l.id)).toEqual(['s', 'num', 'lst']);
+    expect(linesOfNoSitting(lines, readSittings([el({ id: 's2', type: 'event', supertype: 'Sitting' })])).map(l => l.id)).toEqual(['num', 'lst']);
+    expect(linesOfUnseenSitting(lines, 'w1').map(l => l.id)).toEqual(['s', 'num', 'lst']);
+  });
+
   it("a watcher sees no sitting: its lines are the newest line's room mark and the world's own, every line when none names another", () => {
     const line = (id: string, at: string, mark?: string) =>
       el({ id, type: 'narrative', supertype: 'Message', created_at: at, x_room_of: mark });

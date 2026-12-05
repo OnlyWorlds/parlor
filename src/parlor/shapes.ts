@@ -228,7 +228,8 @@ export function hangsOf(els: Iterable<El>): Map<string, readonly Hang[]> {
     if (!isA(el, 'narrative', SUPERTYPE.line)) continue;
     lines.push(el.id);
     const own: Hang[] = [];
-    for (const id of links(el, 'relations')) {
+    // Each work item once, though `relations` name it twice (the SDK's talksOf already gives each part once).
+    for (const id of new Set(links(el, 'relations'))) {
       const w = held.get(id);
       if (w && isA(w, 'relation', SUPERTYPE.workItem)) own.push({ type: 'work_item', id });
     }
@@ -851,9 +852,9 @@ export function linesOfUnseenSitting(lines: readonly Line[], worldId: string, he
   }
   if (!newest) return [...lines];
   const mark = markOf(newest);
-  // Beside the group: the world's own lines, and those whose mark the watcher knows names no sitting (both are in no
-  // sitting, and a member's live room shows them too).
-  return lines.filter(l => markOf(l) === mark || (typeof l.el[ROOM_MARK] === 'string' && markOf(l) === null));
+  // Beside the group: the world's own lines, and those whose mark the watcher knows names no sitting (a held element
+  // that is no sitting, or a mark that is no string at all): each is in no sitting, and a member's live room shows it.
+  return lines.filter(l => markOf(l) === mark || markOf(l) === null);
 }
 
 /**
