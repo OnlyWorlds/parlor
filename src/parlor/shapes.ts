@@ -210,58 +210,90 @@ export interface Hang { type: 'board' | 'work_item' | 'object' | 'construct'; id
  * above it (an entry under an entry); a line on the chain gives its own work items, Objects and Constructs. A line
  * that names nothing and has no such chain hangs on nothing. Where a line was said is its mark's alone
  * (`linesOfSitting`), never carried by the climb.
+ *
+ * One pass: each element is classed once (a line, a board entry, anything else), and what the chain from an element
+ * up reaches is kept by id, so a reply chain thousands deep is walked once, not once per line. In a loop of parents
+ * every member's walk goes round the whole loop, so they all reach one union, the loop's; what lies under a loop
+ * reaches that union and its own.
  */
-export function hangsOf(els: Iterable<El>): Map<string, Hang[]> {
+export function hangsOf(els: Iterable<El>): Map<string, readonly Hang[]> {
   const held = new Map<string, El>();
   for (const el of els) if (el && typeof el.id === 'string') held.set(el.id, el);
-  const isLine = (el: El) => isA(el, 'narrative', SUPERTYPE.line);
-  const isBoard = (el: El) => isA(el, 'narrative', SUPERTYPE.board);
-  const own = new Map<string, Hang[]>();
-  const ownOf = (el: El): Hang[] => {
-    let got = own.get(el.id);
-    if (got) return got;
-    got = [];
+  const NONE: readonly Hang[] = [];
+  // What each element gives the chain it is on: a board entry itself, a line its own anchors, anything else nothing.
+  const gives = new Map<string, readonly Hang[]>();
+  const lines: string[] = [];
+  for (const el of held.values()) {
+    if (isA(el, 'narrative', SUPERTYPE.board)) { gives.set(el.id, [{ type: 'board', id: el.id }]); continue; }
+    if (!isA(el, 'narrative', SUPERTYPE.line)) continue;
+    lines.push(el.id);
+    const own: Hang[] = [];
     for (const id of links(el, 'relations')) {
       const w = held.get(id);
-      if (w && isA(w, 'relation', SUPERTYPE.workItem)) got.push({ type: 'work_item', id });
+      if (w && isA(w, 'relation', SUPERTYPE.workItem)) own.push({ type: 'work_item', id });
     }
-    for (const t of talksOf(el)) got.push({ type: t.type, id: t.id });
-    own.set(el.id, got);
-    return got;
-  };
-  const out = new Map<string, Hang[]>();
-  for (const el of held.values()) {
-    if (!isLine(el)) continue;
-    const seen = new Set<string>();
-    const hangs: Hang[] = [];
-    const add = (h: Hang) => { const k = `${h.type}|${h.id}`; if (!seen.has(k)) { seen.add(k); hangs.push(h); } };
-    ownOf(el).forEach(add);
-    const visited = new Set<string>([el.id]);
-    let at: El = el;
-    for (;;) {
-      const p = at.parent_narrative;
-      if (typeof p !== 'string' || visited.has(p)) break;
-      visited.add(p);
-      const up = held.get(p);
-      if (!up) break;
-      if (isBoard(up)) add({ type: 'board', id: up.id });
-      else if (isLine(up)) ownOf(up).forEach(add);
-      at = up;
-    }
-    out.set(el.id, hangs);
+    for (const t of talksOf(el)) own.push({ type: t.type, id: t.id });
+    if (own.length) gives.set(el.id, own);
   }
+  /** The two joined, each talk once; an empty side gives the other back as it is (a long chain shares one list). */
+  const join = (a: readonly Hang[], b: readonly Hang[]): readonly Hang[] => {
+    if (!a.length) return b;
+    if (!b.length) return a;
+    const seen = new Set(b.map(h => `${h.type}|${h.id}`));
+    const out = [...a.filter(h => !seen.has(`${h.type}|${h.id}`)), ...b];
+    return out;
+  };
+  const parentOf = (id: string): string | null => {
+    const p = held.get(id)!.parent_narrative;
+    return typeof p === 'string' && held.has(p) ? p : null;
+  };
+  // reach(x): what x gives joined with everything its chain above reaches (x's own walk, each id once).
+  const reach = new Map<string, readonly Hang[]>();
+  for (const start of held.keys()) {
+    if (reach.has(start)) continue;
+    const path: string[] = [];
+    const onPath = new Map<string, number>();
+    let above: readonly Hang[] = NONE;
+    for (let at: string | null = start; at !== null; at = parentOf(at)) {
+      const known = reach.get(at);
+      if (known) { above = known; break; }
+      const i = onPath.get(at);
+      if (i !== undefined) {
+        // A loop: its members, path[i..], each walk round it and stop where they began, so each reaches all of it.
+        let loop: readonly Hang[] = NONE;
+        for (const id of path.slice(i)) loop = join(gives.get(id) ?? NONE, loop);
+        for (const id of path.slice(i)) reach.set(id, loop);
+        path.length = i;
+        above = loop;
+        break;
+      }
+      onPath.set(at, path.length);
+      path.push(at);
+    }
+    for (let j = path.length - 1; j >= 0; j--) {
+      above = join(gives.get(path[j]) ?? NONE, above);
+      reach.set(path[j], above);
+    }
+  }
+  const out = new Map<string, readonly Hang[]>();
+  for (const id of lines) out.set(id, reach.get(id) ?? NONE);
   return out;
 }
 
-/** Whether a line answers this id as the room reads it: a Message by what it hangs on, a report by the report profile. */
-export function answersId(l: Line, id: string, hangs: ReadonlyMap<string, readonly Hang[]>): boolean {
-  if (l.report) return l.parent === id || l.about === id || l.report.answers.includes(id) || l.named.includes(id);
+const EMPTY_HANGS: ReadonlyMap<string, readonly Hang[]> = new Map();
+
+/**
+ * Whether a line answers this id as the room reads it: a Message by what it hangs on (`hangs`), a report by the report
+ * profile (its parent, any entry of its `relations`, the work items it answers, the parts it names; never a climb).
+ */
+export function answersId(l: Line, id: string, hangs: ReadonlyMap<string, readonly Hang[]> = EMPTY_HANGS): boolean {
+  if (l.report) return l.parent === id || links(l.el, 'relations').includes(id) || l.report.answers.includes(id) || l.named.includes(id);
   return !!hangs.get(l.id)?.some(h => h.id === id);
 }
 
 /** Every id a line answers, each once: what `answersId` holds true for. */
 export function answeredIds(l: Line, hangs: ReadonlyMap<string, readonly Hang[]>): Set<string> {
-  if (l.report) return new Set([...(l.parent ? [l.parent] : []), ...(l.about ? [l.about] : []), ...l.report.answers, ...l.named]);
+  if (l.report) return new Set([...(l.parent ? [l.parent] : []), ...links(l.el, 'relations'), ...l.report.answers, ...l.named]);
   return new Set((hangs.get(l.id) ?? []).map(h => h.id));
 }
 
@@ -800,13 +832,17 @@ export function starPatch(specId: string): Record<string, unknown> {
 /**
  * A watcher's lines: keel serves a guest the room's lines (mail to everyone) but no sitting, while each
  * line still carries its room mark. So the lines are grouped by the mark, and the group holding the
- * newest line is the current sitting's. Where no line names a mark other than the world's (a room with
- * no sittings), every line.
+ * newest line is the current sitting's, shown with every line marked with the world's own id (said in the
+ * world's room, as a member's live room shows them). A mark naming an element the watcher holds that is no
+ * room sitting (a lore Sitting, a work item) names no sitting, so it never makes the group. Where no line
+ * names another mark that may be a sitting, every line.
  */
-export function linesOfUnseenSitting(lines: readonly Line[], worldId: string): Line[] {
+export function linesOfUnseenSitting(lines: readonly Line[], worldId: string, held: ReadonlyMap<string, El> = new Map()): Line[] {
   const markOf = (l: Line): string | null => {
     const m = l.el[ROOM_MARK];
-    return typeof m === 'string' && m !== worldId ? m : null;
+    if (typeof m !== 'string' || m === worldId) return null;
+    const el = held.get(m);
+    return el && !isA(el, 'event', SUPERTYPE.sitting) ? null : m;
   };
   let newest: Line | null = null;
   for (const l of lines) {
@@ -815,7 +851,9 @@ export function linesOfUnseenSitting(lines: readonly Line[], worldId: string): L
   }
   if (!newest) return [...lines];
   const mark = markOf(newest);
-  return lines.filter(l => markOf(l) === mark);
+  // Beside the group: the world's own lines, and those whose mark the watcher knows names no sitting (both are in no
+  // sitting, and a member's live room shows them too).
+  return lines.filter(l => markOf(l) === mark || (typeof l.el[ROOM_MARK] === 'string' && markOf(l) === null));
 }
 
 /**

@@ -157,7 +157,57 @@ describe('what a workshop world shows (Room.lines): a sitting by its mark, the w
     const r = ownerRoom(els);
     r.showSitting = S1;
     expect(r.browsing).toBe(true);
+    expect(r.liveGroups()).toBeNull();
     expect(r.lines().map(l => l.id)).toEqual(['a']);
+  });
+  it('the live room splits its lines by where they were said: outside a sitting, and the sitting\'s own', () => {
+    const g = ownerRoom(els).liveGroups();
+    expect({ outside: g?.outside.map(l => l.id), sitting: g?.sitting.map(l => l.id) }).toEqual({ outside: ['w', 'r', 'g'], sitting: ['b'] });
+  });
+  it('a browsed sitting gone from the room is browsed no longer: the live room, with the world\'s lines', () => {
+    const r = ownerRoom(els);
+    r.showSitting = 's-removed';
+    expect(r.browsing).toBe(false);
+    expect(r.lines().map(l => l.id)).toEqual(['w', 'b', 'r', 'g']);
+  });
+});
+
+describe('a report answers a work item named by any entry of its relations (the report profile)', () => {
+  const item = (id: string): Any => ({ id, type: 'relation', supertype: 'Work item', subtype: 'open', name: id, x_room_of: WORLD });
+  const els = [
+    item('W1'), item('W2'),
+    { id: 'R', type: 'narrative', supertype: 'Report', subtype: 'completed', name: 'R', story: 'done', x_room_of: WORLD, relations: ['W1', 'W2'], created_at: '2026-12-05T10:00:00Z' },
+    // A line under the report gains nothing of the report's own: a report is walked through.
+    { id: 'L', type: 'narrative', supertype: 'Message', name: 'L', story: 'L', x_room_of: WORLD, parent_narrative: 'R', created_at: '2026-12-05T10:05:00Z' },
+  ];
+  it('shows on the second work item as on the first, through answers, answerCounts and reportsAnswering', () => {
+    const r = ownerRoom(els);
+    expect(r.answers('W2').map(l => l.id)).toEqual(['R']);
+    expect(r.answers('W1').map(l => l.id)).toEqual(['R']);
+    expect(Object.fromEntries(r.answerCounts(['W1', 'W2']))).toEqual({ W1: 1, W2: 1 });
+    expect(r.reportsAnswering('W2').map(l => l.id)).toEqual(['R']);
+  });
+});
+
+describe('the climb is read once per state of the room', () => {
+  const B = { id: 'B', type: 'narrative', supertype: 'Board', subtype: 'red', name: 'B', x_room_of: WORLD };
+  const ln = (id: string, parent: string): Any => ({ id, type: 'narrative', supertype: 'Message', name: id, story: id, x_room_of: WORLD, parent_narrative: parent, created_at: '2026-12-05T10:00:00Z' });
+  it('a change the feed applies moves the answer at once', () => {
+    const r = ownerRoom([B, ln('a', 'B')]);
+    expect(r.answers('B').map(l => l.id)).toEqual(['a']);
+    r.feed.applyLocal(ln('b', 'a') as unknown as El);
+    expect(r.answers('B').map(l => l.id)).toEqual(['a', 'b']);
+    // A change that keeps the count of elements: the feed's own count of changes moves the key.
+    r.feed.applyLocal({ ...ln('b', 'gone') } as unknown as El);
+    expect(r.answers('B').map(l => l.id)).toEqual(['a']);
+  });
+  it('a loop of parents: each member reaches the loop\'s union, and a line under the loop its own too', () => {
+    const W = { id: 'W', type: 'relation', supertype: 'Work item', subtype: 'open', name: 'W', x_room_of: WORLD };
+    const els = [B, W, { ...ln('x', 'y'), relations: ['W'] }, ln('y', 'z'), { ...ln('z', 'x'), objects: ['O'] }, { ...ln('t', 'x'), constructs: ['C'] }];
+    const hangs = hangsOf(els as unknown as El[]);
+    const k = (id: string) => keys(hangs.get(id) ?? []);
+    for (const id of ['x', 'y', 'z']) expect({ id, talks: k(id) }).toEqual({ id, talks: ['object|O', 'work_item|W'] });
+    expect(k('t')).toEqual(['construct|C', 'object|O', 'work_item|W']);
   });
 });
 

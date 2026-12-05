@@ -489,7 +489,20 @@ describe('sittings', () => {
     expect(linesOfNoSitting(lines, sittings).map(l => l.id)).toEqual(['old', 'other']);
   });
 
-  it("a watcher sees no sitting: its lines are the newest line's room mark, the world's alone when none names another", () => {
+  it("a watcher's newest group never comes from a mark naming a held element that is no room sitting", () => {
+    const line = (id: string, at: string, mark: string) =>
+      el({ id, type: 'narrative', supertype: 'Message', created_at: at, x_room_of: mark });
+    const lore = { id: 'lore', type: 'event', supertype: 'Sitting', name: 'A council sitting' } as El;
+    const els = [lore, line('a', '2026-10-22T10:00:00Z', 's1'), line('b', '2026-10-22T11:00:00Z', 's2'), line('c', '2026-10-22T12:00:00Z', 'lore')];
+    const held = new Map(els.map(e => [e.id, e]));
+    // The lore Sitting's line is newest but names no sitting: the group is s2's, and the lore-marked line, in no
+    // sitting, shows beside it as a member's live room shows it.
+    expect(linesOfUnseenSitting(readLines(els), 'w1', held).map(l => l.id)).toEqual(['b', 'c']);
+    // Without what it holds, a watcher cannot tell, and the newest mark's group stands.
+    expect(linesOfUnseenSitting(readLines(els), 'w1').map(l => l.id)).toEqual(['c']);
+  });
+
+  it("a watcher sees no sitting: its lines are the newest line's room mark and the world's own, every line when none names another", () => {
     const line = (id: string, at: string, mark?: string) =>
       el({ id, type: 'narrative', supertype: 'Message', created_at: at, x_room_of: mark });
     const lines = readLines([
@@ -499,7 +512,8 @@ describe('sittings', () => {
       line('l3', '2026-10-22T12:00:00Z', 's2'),
       line('l4', '2026-10-22T12:30:00Z'),
     ]);
-    expect(linesOfUnseenSitting(lines, 'w1').map(l => l.id)).toEqual(['l2', 'l3']);
+    // l0 is said in the world's room: a watcher sees it beside the newest group, as a member's live room shows it.
+    expect(linesOfUnseenSitting(lines, 'w1').map(l => l.id)).toEqual(['l0', 'l2', 'l3']);
     // A room with no sittings: every line, as before.
     const team = readLines([line('t0', '2026-10-22T08:00:00Z', 'w1'), line('t1', '2026-10-22T09:00:00Z', 'w1')]);
     expect(linesOfUnseenSitting(team, 'w1').map(l => l.id)).toEqual(['t0', 't1']);

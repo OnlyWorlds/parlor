@@ -1169,9 +1169,14 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
     const all = room.sittings();
     const s = room.sitting();
     const earlier = s ? all.findIndex(x => x.id === s.id) : -1;
+    // A workshop world's live room, split where lines were said outside a sitting: each group under its own heading,
+    // drawn below with the lines (a group with no line has none). Otherwise the sitting's heading stands here.
+    const live = room.liveGroups();
+    const grouped = !!live && live.outside.length > 0;
+    const sittingHead = s ? `This sitting, from ${hhmm(s.at)}` : '';
     // A workshop world's room is its sitting's, as it always was: the sitting it shows, and the earlier ones to read.
     clear(roomNotes,
-      !room.teamWorld && s ? h('div', { class: 'ph' }, `This sitting, from ${hhmm(s.at)}`) : null,
+      !room.teamWorld && s && !grouped ? h('div', { class: 'ph' }, sittingHead) : null,
       !room.teamWorld && (earlier > 0 || room.showSitting)
         ? h('div', { class: 'sys' }, room.showSitting ? 'An earlier sitting. ' : `${earlier} earlier sitting${earlier === 1 ? '' : 's'}. `,
           h('button', { class: 'btn quiet', type: 'button', onclick: () => {
@@ -1183,7 +1188,7 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
     );
     if (!room.canWrite) {
       roomNotes.append(h('p', { class: 'sys' }, room.sittingUnseen && !room.teamWorld
-        ? 'You can read the talk in this room: the lines of the latest sitting someone has written in. A watcher is not shown the sitting itself, its specs, its votes or its board.'
+        ? 'You can read the talk in this room: the lines of the latest sitting someone has written in, and those said outside a sitting. A watcher is not shown the sitting itself, its specs, its votes or its board.'
         : room.role !== 'watcher' && room.me.scope === 'read'
           ? session.readOnlyBecause(room.world.id) === 'no-pin'
             ? 'You can read this room. To write in it, your account needs a PIN: set one on onlyworlds.com under Account settings, then open the room again.'
@@ -1196,7 +1201,13 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
     nameCard.hidden = !room.needsName() || room.needsPin();
     const seat = space === 'team' ? null : seatsNow.get(space) ?? null;
     const ls = room.lines();
-    const shownLines: Threaded[] = seat?.character ? seatRoom(ls, seat.character, room.els) : thread(ls);
+    // Grouped: the lines said outside a sitting, then the sitting's own, each threaded within its group.
+    const groups: Array<{ head: string | null; lines: Threaded[] }> = seat?.character
+      ? [{ head: null, lines: seatRoom(ls, seat.character, room.els) }]
+      : grouped && live
+        ? [{ head: 'Said outside a sitting', lines: thread(live.outside) }, { head: sittingHead, lines: thread(live.sitting) }]
+        : [{ head: null, lines: thread(ls) }];
+    const shownLines: Threaded[] = groups.flatMap(g => g.lines);
     const entries = new Map<string, { title: string }>(room.board().map(e => [e.id, e]));
     const workItems = new Map<string, { title: string }>();
     for (const w of room.work()) { entries.set(w.id, w); workItems.set(w.id, w); }
@@ -1205,12 +1216,15 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
     const partsBy = new Map(partsNow.map(p => [p.id, p]));
     room.files.unwatchAll();
     const focused = focusIn(lines);
-    clear(lines, shownLines.length ? shownLines.map(({ line: l, depth }) => {
-      const row = l.report ? reportLine(l, l.report, entries, workItems, sittingIds, partsBy) : messageLine(l, entries, partsBy);
-      if (depth > 0) row.classList.add('reply-line');
-      row.setAttribute('data-line', l.id);
-      return row;
-    }) : h('div', { class: 'sys' }, seat ? `No lines to ${seat.name} yet.` : room.canWrite ? 'No lines yet. Say hello.' : 'No lines yet.'));
+    const row = ({ line: l, depth }: Threaded): HTMLElement => {
+      const r = l.report ? reportLine(l, l.report, entries, workItems, sittingIds, partsBy) : messageLine(l, entries, partsBy);
+      if (depth > 0) r.classList.add('reply-line');
+      r.setAttribute('data-line', l.id);
+      return r;
+    };
+    clear(lines, shownLines.length
+      ? groups.filter(g => g.lines.length).flatMap(g => [...(g.head ? [h('div', { class: 'ph', 'data-part': 'line-group' }, g.head)] : []), ...g.lines.map(row)])
+      : h('div', { class: 'sys' }, seat ? `No lines to ${seat.name} yet.` : room.canWrite ? 'No lines yet. Say hello.' : 'No lines yet.'));
     refocus(lines, focused);
     drawReportCard(shownLines.map(t => t.line));
     if (stickToEnd) lines.scrollTop = lines.scrollHeight;
@@ -1968,7 +1982,7 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
       asker: w.askedBy ? room.characterName(w.askedBy) : null,
       offers: workOffers(w),
       // For a keeper: a completed report answers an item still open work (a lost answer, a closed tab, another tool's report).
-      reported: room.isKeeper && isOpenWork(w.el) && room.answers(w.id).some(l => l.report?.state === 'completed' && !l.report.proposed && l.report.answers.includes(w.id)),
+      reported: room.isKeeper && isOpenWork(w.el) && room.reportsAnswering(w.id).some(l => l.report?.state === 'completed' && !l.report.proposed && l.report.answers.includes(w.id)),
     }));
     // For you first, then for others, then addressed to no one; a heading only when there is more than one group.
     const GROUP = { mine: 'For you', others: 'For others', none: 'Not addressed to anyone' } as const;

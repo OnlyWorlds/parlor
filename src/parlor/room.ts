@@ -11,7 +11,7 @@ import { serialQueue } from './serial';
 import { newestFirst } from './when';
 import { session, pinWasRefused, KEPT_REMOVALS, SignedOutElsewhere, ELSEWHERE_LINE, type AccountWorld } from './session';
 import {
-  OWNER, type El, type Switches, type Kind, type BoardColour, readLines, readLinesAsGiven, orderLines, readHearts, readSpecs, readVotes,
+  OWNER, type El, type Line, type Hang, type Switches, type Kind, type BoardColour, readLines, readLinesAsGiven, orderLines, readHearts, readSpecs, readVotes,
   readSittings, readCharter, readMemberCharacters, linesOfSitting, linesOfNoSitting, linesOfUnseenSitting, hangsOf, answersId, answeredIds, myHearts, tally, newSpec, newHeart,
   newVote, newSitting, newMember, phasePatch, switchPatch, starPatch, starOf, ofRoom, readBoard, newBoardEntry,
   readWork, newWorkItem, isPickable, readChanges, newTake, deletableTakes, ROOM_MARK, addressOf, type WorkItem,
@@ -247,7 +247,8 @@ export class Room {
   /** True while the room shows an earlier sitting: a record to read, nothing in it to change. */
   get browsing(): boolean {
     const all = this.sittings();
-    return !!this.showSitting && this.showSitting !== all[all.length - 1]?.id;
+    // A sitting gone from the room while it was browsed is browsed no longer: the room shows the newest, live.
+    return !!this.showSitting && all.some(s => s.id === this.showSitting) && this.showSitting !== all[all.length - 1]?.id;
   }
 
   /**
@@ -278,13 +279,25 @@ export class Room {
     // A team world's room holds every line, whatever sitting it was said in.
     if (this.teamWorld) return readLines(this.els.values());
     const all = this.sittings();
-    // A watcher is served the room's lines but no sitting: the newest sitting's lines by their mark.
-    if (!all.length && this.role === 'watcher') return linesOfUnseenSitting(readLines(this.els.values()), this.world.id);
+    // A watcher is served the room's lines but no sitting: the newest sitting's lines by their mark, and the world's.
+    if (!all.length && this.role === 'watcher') return linesOfUnseenSitting(readLines(this.els.values()), this.world.id, this.els);
+    const live = this.liveGroups();
+    if (live) return orderLines([...live.sitting, ...live.outside]);
+    return linesOfSitting(readLines(this.els.values()), all, this.sitting()?.id ?? null);
+  }
+
+  /**
+   * A workshop world's live room, split by where each line was said: the newest sitting's own lines, and those said
+   * in no sitting the room holds (the world's room), each group in the room's order. Null anywhere else: a team world,
+   * a room with no sitting, an earlier sitting browsed.
+   */
+  liveGroups(): { sitting: Line[]; outside: Line[] } | null {
+    if (this.teamWorld || this.browsing) return null;
+    const all = this.sittings();
+    const shown = this.sitting();
+    if (!all.length || !shown) return null;
     const lines = readLines(this.els.values());
-    const shown = this.sitting()?.id ?? null;
-    if (!shown || this.browsing) return linesOfSitting(lines, all, shown);
-    const keep = new Set([...linesOfSitting(lines, all, shown), ...linesOfNoSitting(lines, all)]);
-    return lines.filter(l => keep.has(l));
+    return { sitting: linesOfSitting(lines, all, shown.id), outside: linesOfNoSitting(lines, all) };
   }
 
   /** A watcher in a room with sittings it cannot see: a line names a mark other than the world's. */
@@ -407,9 +420,25 @@ export class Room {
    * profile: what it names and what its chain of parents reaches), a report by the report profile.
    */
   answers(id: string) {
-    const hangs = hangsOf(this.els.values());
+    const hangs = this.hangs();
     // Only the few that answer are ordered: a sort of every line per board entry and work item cost each render (the S598 code gate).
     return orderLines(readLinesAsGiven(this.els.values()).filter(l => answersId(l, id, hangs)));
+  }
+
+  /** The reports answering one thing, by the report profile alone (a report never climbs): no line's climb is read. */
+  reportsAnswering(id: string): Line[] {
+    return orderLines(readLinesAsGiven(this.els.values()).filter(l => !!l.report && answersId(l, id)));
+  }
+
+  /**
+   * What each line hangs on (`hangsOf`), read once per state of the room: keyed by the feed's count of changes (every
+   * change the room is told of moves it) and the number of elements held, so one draw does one climb.
+   */
+  private hangsMemo: { key: string; hangs: ReadonlyMap<string, readonly Hang[]> } | null = null;
+  private hangs(): ReadonlyMap<string, readonly Hang[]> {
+    const key = `${this.feed.version}|${this.els.size}`;
+    if (this.hangsMemo?.key !== key) this.hangsMemo = { key, hangs: hangsOf(this.els.values()) };
+    return this.hangsMemo.hangs;
   }
 
   /**
@@ -467,7 +496,7 @@ export class Room {
     const n = new Map<string, number>();
     for (const id of ids) n.set(id, 0);
     if (!n.size) return n;
-    const hangs = hangsOf(this.els.values());
+    const hangs = this.hangs();
     for (const l of readLinesAsGiven(this.els.values())) {
       for (const id of answeredIds(l, hangs)) { const c = n.get(id); if (c !== undefined) n.set(id, c + 1); }
     }
