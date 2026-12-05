@@ -196,6 +196,75 @@ export function readLinesAsGiven(els: Iterable<El>): Line[] {
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
+/** A talk a room line is in: on a board entry, a work item, an Object or a Construct (the room profile's four). */
+export interface Hang { type: 'board' | 'work_item' | 'object' | 'construct'; id: string }
+
+/**
+ * What each room line (a Message with the mark; a report is read by the report profile instead) hangs on, by the
+ * line's id: the room profile's "What a line hangs on" (schema-dist v0.34.1-dist.151). A line is in the talk of what
+ * it names (a work item: any id in its `relations` that is a room work item the reader holds, the pair and the mark;
+ * an Object or a Construct in its `objects` or `constructs`) and of everything its chain of `parent_narrative`
+ * reaches: up through every parent the reader holds, a line or not (a report, a Note, a lore message is walked
+ * through and adds nothing of its own), each id once, ending at a parent that is not a string, at an id already
+ * visited and at a parent the reader does not hold. A room board entry on the chain is a talk, and the walk goes on
+ * above it (an entry under an entry); a line on the chain gives its own work items, Objects and Constructs. A line
+ * that names nothing and has no such chain hangs on nothing. Where a line was said is its mark's alone
+ * (`linesOfSitting`), never carried by the climb.
+ */
+export function hangsOf(els: Iterable<El>): Map<string, Hang[]> {
+  const held = new Map<string, El>();
+  for (const el of els) if (el && typeof el.id === 'string') held.set(el.id, el);
+  const isLine = (el: El) => isA(el, 'narrative', SUPERTYPE.line);
+  const isBoard = (el: El) => isA(el, 'narrative', SUPERTYPE.board);
+  const own = new Map<string, Hang[]>();
+  const ownOf = (el: El): Hang[] => {
+    let got = own.get(el.id);
+    if (got) return got;
+    got = [];
+    for (const id of links(el, 'relations')) {
+      const w = held.get(id);
+      if (w && isA(w, 'relation', SUPERTYPE.workItem)) got.push({ type: 'work_item', id });
+    }
+    for (const t of talksOf(el)) got.push({ type: t.type, id: t.id });
+    own.set(el.id, got);
+    return got;
+  };
+  const out = new Map<string, Hang[]>();
+  for (const el of held.values()) {
+    if (!isLine(el)) continue;
+    const seen = new Set<string>();
+    const hangs: Hang[] = [];
+    const add = (h: Hang) => { const k = `${h.type}|${h.id}`; if (!seen.has(k)) { seen.add(k); hangs.push(h); } };
+    ownOf(el).forEach(add);
+    const visited = new Set<string>([el.id]);
+    let at: El = el;
+    for (;;) {
+      const p = at.parent_narrative;
+      if (typeof p !== 'string' || visited.has(p)) break;
+      visited.add(p);
+      const up = held.get(p);
+      if (!up) break;
+      if (isBoard(up)) add({ type: 'board', id: up.id });
+      else if (isLine(up)) ownOf(up).forEach(add);
+      at = up;
+    }
+    out.set(el.id, hangs);
+  }
+  return out;
+}
+
+/** Whether a line answers this id as the room reads it: a Message by what it hangs on, a report by the report profile. */
+export function answersId(l: Line, id: string, hangs: ReadonlyMap<string, readonly Hang[]>): boolean {
+  if (l.report) return l.parent === id || l.about === id || l.report.answers.includes(id) || l.named.includes(id);
+  return !!hangs.get(l.id)?.some(h => h.id === id);
+}
+
+/** Every id a line answers, each once: what `answersId` holds true for. */
+export function answeredIds(l: Line, hangs: ReadonlyMap<string, readonly Hang[]>): Set<string> {
+  if (l.report) return new Set([...(l.parent ? [l.parent] : []), ...(l.about ? [l.about] : []), ...l.report.answers, ...l.named]);
+  return new Set((hangs.get(l.id) ?? []).map(h => h.id));
+}
+
 // ---------------------------------------------------------------- reports (schema-dist profiles/report.md)
 
 /** The report profile's one key: the work items a report answers, each also in `relations`. */
@@ -749,23 +818,23 @@ export function linesOfUnseenSitting(lines: readonly Line[], worldId: string): L
   return lines.filter(l => markOf(l) === mark);
 }
 
-/** Lines of one sitting: made at or after its start and before the next one's. */
+/**
+ * Lines of one sitting: those whose mark holds its id (the room profile, serial 151: where a line was said is its
+ * mark's alone, never its time, and a reply's sitting is its own mark's, never its parent's). With no sitting, or one
+ * the room does not hold, every line.
+ */
 export function linesOfSitting(lines: readonly Line[], sittings: readonly Sitting[], sittingId: string | null): Line[] {
-  if (!sittingId) return [...lines];
-  const i = sittings.findIndex(s => s.id === sittingId);
-  if (i < 0) return [...lines];
-  const from = sittings[i].at;
-  const to = sittings[i + 1]?.at ?? null;
-  // The mark decides where a line was said (the room profile): a line marked with one of
-  // these sittings is that sitting's, whatever its time. Time places only a line with no sitting's mark (an older
-  // writer's world mark, or a sitting this room does not hold).
+  if (!sittingId || !sittings.some(s => s.id === sittingId)) return [...lines];
+  return lines.filter(l => l.el[ROOM_MARK] === sittingId);
+}
+
+/**
+ * Lines said in no sitting the room holds: marked with the world's id, or with an id that is no sitting here (the
+ * room profile, serial 151). They are the world's room's, and a workshop world shows them in its live room.
+ */
+export function linesOfNoSitting(lines: readonly Line[], sittings: readonly Sitting[]): Line[] {
   const ids = new Set(sittings.map(s => s.id));
-  return lines.filter(l => {
-    const mark = l.el[ROOM_MARK];
-    if (typeof mark === 'string' && ids.has(mark)) return mark === sittingId;
-    // An unreadable time comes after every readable one (the message profile): such a line is in the last sitting.
-    return earlierFirst(l.at, from) >= 0 && (to === null || earlierFirst(l.at, to) < 0);
-  });
+  return lines.filter(l => { const m = l.el[ROOM_MARK]; return !(typeof m === 'string' && ids.has(m)); });
 }
 
 // ---------------------------------------------------------------- the board

@@ -159,10 +159,14 @@ describe('answerCounts', () => {
     const R = Room as unknown as new (w: unknown, c: OwV2Client, mine: () => boolean) => Room;
     const r = new R({ id: WORLD, name: 'Team ground' }, {} as OwV2Client, () => true);
     const ln = (id: string, over: Partial<El>): El => ({ id, type: 'narrative', name: id, supertype: 'Message', story: id, [ROOM_MARK]: WORLD, ...over } as El);
-    for (const el of [ln('a', { objects: ['o-a', 'o-a'] }), ln('b', { relations: ['w1'], constructs: ['c-l'] }), ln('c', { parent_narrative: 'b1' }), ln('d', {})])
+    // The work item and the board entry are held (serial 151: an id the room does not hold names nothing), and 'e'
+    // answers 'c', so it is in the entry's talk by the climb.
+    const item = { id: 'w1', type: 'relation', name: 'w1', supertype: 'Work item', subtype: 'open', [ROOM_MARK]: WORLD } as El;
+    const entry = { id: 'b1', type: 'narrative', name: 'b1', supertype: 'Board', subtype: 'orange', [ROOM_MARK]: WORLD } as El;
+    for (const el of [item, entry, ln('a', { objects: ['o-a', 'o-a'] }), ln('b', { relations: ['w1'], constructs: ['c-l'] }), ln('c', { parent_narrative: 'b1' }), ln('d', {}), ln('e', { parent_narrative: 'c' })])
       (r.els as Map<string, El>).set(el.id, el);
     const n = r.answerCounts(['o-a', 'c-l', 'w1', 'b1', 'none']);
-    expect(Object.fromEntries(n)).toEqual({ 'o-a': 1, 'c-l': 1, w1: 1, b1: 1, none: 0 });
+    expect(Object.fromEntries(n)).toEqual({ 'o-a': 1, 'c-l': 1, w1: 1, b1: 2, none: 0 });
     for (const id of n.keys()) expect(n.get(id)).toBe(r.answers(id).length);
   });
 });

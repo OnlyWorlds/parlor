@@ -68,20 +68,20 @@ describe('the room\'s readers order by instants, a tie by id', () => {
     expect(readLines([...els].reverse()).map(l => l.id)).toEqual(['x', 'y', 'b', 'z']);
   });
 
-  it('a line belongs to the sitting its instant falls in', () => {
+  it('no instant places a line in a sitting: its mark does (serial 151), and the instant only orders it', () => {
     const lines = readLines([
       el({ id: 'l1', type: 'narrative', supertype: 'Message', description: 'a', created_at: AT.early }),
-      el({ id: 'l2', type: 'narrative', supertype: 'Message', description: 'b', created_at: AT.half }),
-      el({ id: 'l3', type: 'narrative', supertype: 'Message', description: 'c', created_at: 'no time' }),
+      el({ id: 'l2', type: 'narrative', supertype: 'Message', description: 'b', created_at: AT.half, [ROOM_MARK]: 's1' }),
+      el({ id: 'l3', type: 'narrative', supertype: 'Message', description: 'c', created_at: 'no time', [ROOM_MARK]: 's1' }),
     ]);
     const sittings = readSittings([
       el({ id: 's1', type: 'event', supertype: 'Sitting', created_at: '2026-10-26T08:00:00Z' }),
       el({ id: 's2', type: 'event', supertype: 'Sitting', created_at: AT.nine }),
     ]);
-    // 10:59:59.999+02:00 is before 09:00Z: the first sitting's, though its text sorts after.
-    expect(linesOfSitting(lines, sittings, 's1').map(l => l.id)).toEqual(['l1']);
-    // A time that cannot be read comes after every readable one: the last sitting's.
-    expect(linesOfSitting(lines, sittings, 's2').map(l => l.id)).toEqual(['l2', 'l3']);
+    // l1 falls in the first sitting's hour, with the world's mark: in neither sitting.
+    expect(linesOfSitting(lines, sittings, 's1').map(l => l.id)).toEqual(['l2', 'l3']);
+    // l2 is said after the second began, l3 at a time that cannot be read: both the first's, by the mark.
+    expect(linesOfSitting(lines, sittings, 's2').map(l => l.id)).toEqual([]);
   });
 
   it("each voter's newest vote, the oldest Member Character, an old sitting's star", () => {

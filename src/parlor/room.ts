@@ -12,7 +12,7 @@ import { newestFirst } from './when';
 import { session, pinWasRefused, KEPT_REMOVALS, SignedOutElsewhere, ELSEWHERE_LINE, type AccountWorld } from './session';
 import {
   OWNER, type El, type Switches, type Kind, type BoardColour, readLines, readLinesAsGiven, orderLines, readHearts, readSpecs, readVotes,
-  readSittings, readCharter, readMemberCharacters, linesOfSitting, linesOfUnseenSitting, myHearts, tally, newSpec, newHeart,
+  readSittings, readCharter, readMemberCharacters, linesOfSitting, linesOfNoSitting, linesOfUnseenSitting, hangsOf, answersId, answeredIds, myHearts, tally, newSpec, newHeart,
   newVote, newSitting, newMember, phasePatch, switchPatch, starPatch, starOf, ofRoom, readBoard, newBoardEntry,
   readWork, newWorkItem, isPickable, readChanges, newTake, deletableTakes, ROOM_MARK, addressOf, type WorkItem,
   newReport, localDay, isReportPickable, maySetDone, unmarkedCharters, CHARTER_MARK, REPORT_COMPLETED, type KeeperPart,
@@ -269,14 +269,22 @@ export class Room {
     return !this.teamWorld || this.workshopRuns;
   }
 
-  /** Lines stay by time: a line written while a new sitting is still on its way keeps its place. */
+  /**
+   * The lines the room shows. A workshop world shows one sitting's, by each line's mark alone (the room profile): an
+   * earlier sitting browsed shows only its own; the live room shows the newest sitting's and, beside them, the lines
+   * said in no sitting the room holds (the world's room), so a line marked with the world is never lost from view.
+   */
   lines() {
     // A team world's room holds every line, whatever sitting it was said in.
     if (this.teamWorld) return readLines(this.els.values());
     const all = this.sittings();
     // A watcher is served the room's lines but no sitting: the newest sitting's lines by their mark.
     if (!all.length && this.role === 'watcher') return linesOfUnseenSitting(readLines(this.els.values()), this.world.id);
-    return linesOfSitting(readLines(this.els.values()), all, this.sitting()?.id ?? null);
+    const lines = readLines(this.els.values());
+    const shown = this.sitting()?.id ?? null;
+    if (!shown || this.browsing) return linesOfSitting(lines, all, shown);
+    const keep = new Set([...linesOfSitting(lines, all, shown), ...linesOfNoSitting(lines, all)]);
+    return lines.filter(l => keep.has(l));
   }
 
   /** A watcher in a room with sittings it cannot see: a line names a mark other than the world's. */
@@ -394,10 +402,14 @@ export class Room {
     return left ? `${name} (left)` : name;
   }
 
-  /** The room's lines answering one thing (a board entry by parent, a work item by relations), across every sitting. */
+  /**
+   * The room's lines answering one thing, across every sitting: a line by what it hangs on (`hangsOf`, the room
+   * profile: what it names and what its chain of parents reaches), a report by the report profile.
+   */
   answers(id: string) {
+    const hangs = hangsOf(this.els.values());
     // Only the few that answer are ordered: a sort of every line per board entry and work item cost each render (the S598 code gate).
-    return orderLines(readLinesAsGiven(this.els.values()).filter(l => l.parent === id || l.about === id || !!l.report?.answers.includes(id) || l.named.includes(id)));
+    return orderLines(readLinesAsGiven(this.els.values()).filter(l => answersId(l, id, hangs)));
   }
 
   /**
@@ -455,9 +467,9 @@ export class Room {
     const n = new Map<string, number>();
     for (const id of ids) n.set(id, 0);
     if (!n.size) return n;
+    const hangs = hangsOf(this.els.values());
     for (const l of readLinesAsGiven(this.els.values())) {
-      const hit = new Set<string>([...(l.parent ? [l.parent] : []), ...(l.about ? [l.about] : []), ...(l.report?.answers ?? []), ...l.named]);
-      for (const id of hit) { const c = n.get(id); if (c !== undefined) n.set(id, c + 1); }
+      for (const id of answeredIds(l, hangs)) { const c = n.get(id); if (c !== undefined) n.set(id, c + 1); }
     }
     return n;
   }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   OWNER, type El, readLines, lineName, cutPoints, newLine, readHearts, heartCounts, myHearts, readSpecs,
-  readVotes, tally, readSittings, newSitting, phasePatch, switchPatch, linesOfSitting, linesOfUnseenSitting, readCharter, PHASES, phaseOf,
+  readVotes, tally, readSittings, newSitting, phasePatch, switchPatch, linesOfSitting, linesOfNoSitting, linesOfUnseenSitting, readCharter, PHASES, phaseOf,
   newSpec, newHeart, newVote, newMember, readMemberCharacters, ROOM_MARK, ofRoom,
   kindOf, starPatch, STAR_FIELD, readBoard, newBoardEntry, starOf, OLD_STAR, OLD_STAR_BEFORE,
   readWork, addressOf, newWorkItem, isPickable, readChanges, readTakes, newTake, deletableTakes, ROOM_ITEM,
@@ -449,22 +449,27 @@ describe('sittings', () => {
     expect(() => phasePatch('Nap')).toThrow();
   });
 
-  it("a sitting's lines are those made between its start and the next one's", () => {
+  it("a sitting's lines are those its mark names, whenever they were made (serial 151)", () => {
     const sittings = readSittings([
       el({ id: 's1', type: 'event', supertype: 'Sitting', created_at: '2026-10-22T09:00:00Z' }),
       el({ id: 's2', type: 'event', supertype: 'Sitting', created_at: '2026-10-22T11:00:00Z' }),
     ]);
     const lines = readLines([
+      // The world's mark, made inside each sitting's hour: in no sitting, the world's room's.
       el({ id: 'l0', type: 'narrative', supertype: 'Message', created_at: '2026-10-22T08:00:00Z' }),
       el({ id: 'l1', type: 'narrative', supertype: 'Message', created_at: '2026-10-22T10:00:00Z' }),
       el({ id: 'l2', type: 'narrative', supertype: 'Message', created_at: '2026-10-22T11:00:00Z' }),
+      el({ id: 'm1', type: 'narrative', supertype: 'Message', created_at: '2026-10-22T08:30:00Z', x_room_of: 's1' }),
+      el({ id: 'm2', type: 'narrative', supertype: 'Message', created_at: 'no time', x_room_of: 's2' }),
     ]);
-    expect(linesOfSitting(lines, sittings, 's1').map(l => l.id)).toEqual(['l1']);
-    expect(linesOfSitting(lines, sittings, 's2').map(l => l.id)).toEqual(['l2']);
-    expect(linesOfSitting(lines, sittings, null).map(l => l.id)).toEqual(['l0', 'l1', 'l2']);
+    expect(linesOfSitting(lines, sittings, 's1').map(l => l.id)).toEqual(['m1']);
+    expect(linesOfSitting(lines, sittings, 's2').map(l => l.id)).toEqual(['m2']);
+    expect(linesOfSitting(lines, sittings, null).map(l => l.id)).toEqual(['l0', 'm1', 'l1', 'l2', 'm2']);
+    expect(linesOfSitting(lines, sittings, 's-gone').map(l => l.id)).toEqual(['l0', 'm1', 'l1', 'l2', 'm2']);
+    expect(linesOfNoSitting(lines, sittings).map(l => l.id)).toEqual(['l0', 'l1', 'l2']);
   });
 
-  it("a line's sitting mark decides where it was said; time places only a line without one", () => {
+  it("a line's sitting mark alone decides where it was said; a world mark or a mark on no held sitting is in none", () => {
     const sittings = readSittings([
       el({ id: 's1', type: 'event', supertype: 'Sitting', created_at: '2026-10-22T09:00:00Z' }),
       el({ id: 's2', type: 'event', supertype: 'Sitting', created_at: '2026-10-22T11:00:00Z' }),
@@ -474,13 +479,14 @@ describe('sittings', () => {
       el({ id: 'late', type: 'narrative', supertype: 'Message', created_at: '2026-10-22T11:30:00Z', x_room_of: 's1' }),
       // Marked for the second, with a clock a little behind its start.
       el({ id: 'early', type: 'narrative', supertype: 'Message', created_at: '2026-10-22T10:59:00Z', x_room_of: 's2' }),
-      // The world's mark (an older writer): placed by its time.
+      // The world's mark (an older writer), inside the first sitting's hour: in no sitting.
       el({ id: 'old', type: 'narrative', supertype: 'Message', created_at: '2026-10-22T10:00:00Z', x_room_of: W }),
-      // A mark that names no sitting this room holds: placed by its time too.
+      // A mark that names no sitting this room holds, inside the second's hour: in no sitting either.
       el({ id: 'other', type: 'narrative', supertype: 'Message', created_at: '2026-10-22T11:10:00Z', x_room_of: 's-gone' }),
     ]);
-    expect(linesOfSitting(lines, sittings, 's1').map(l => l.id)).toEqual(['old', 'late']);
-    expect(linesOfSitting(lines, sittings, 's2').map(l => l.id)).toEqual(['early', 'other']);
+    expect(linesOfSitting(lines, sittings, 's1').map(l => l.id)).toEqual(['late']);
+    expect(linesOfSitting(lines, sittings, 's2').map(l => l.id)).toEqual(['early']);
+    expect(linesOfNoSitting(lines, sittings).map(l => l.id)).toEqual(['old', 'other']);
   });
 
   it("a watcher sees no sitting: its lines are the newest line's room mark, the world's alone when none names another", () => {
