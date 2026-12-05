@@ -76,6 +76,13 @@ async function finishSignIn(pending: Promise<SignInOutcome>): Promise<void> {
 }
 
 const STALE_INVITE = 'That invite link did not open: it may be used or out of date. Your worlds are below; ask the host for a new link if this one is missing.';
+const SIGNIN_ENDED = 'Your sign-in ended on OnlyWorlds, so this browser is signed out. Sign in again to go on.';
+
+/** A read found this browser's sign-in refused and signed out: the landing says why and offers the sign-in, where you were kept. */
+function signInEnded(): void {
+  landingProblem = SIGNIN_ENDED;
+  void route();
+}
 /** Each route() is a generation: one that a newer route() overtook during an await draws nothing more (the code gate's C1). */
 let generation = 0;
 
@@ -165,7 +172,7 @@ async function route(): Promise<void> {
     return;
   }
   justSignedIn = false;
-  worldsView(root, w => { location.hash = `#/w/${w.id}`; }, id => { location.hash = `#/w/${id}`; });
+  worldsView(root, w => { location.hash = `#/w/${w.id}`; }, id => { location.hash = `#/w/${id}`; }, signInEnded);
 }
 
 /**
@@ -179,6 +186,7 @@ async function openRoom(worldId: string, overtaken: () => boolean, work: string 
     world = (await session.worlds()).find(w => w.id === worldId);
   } catch (err) {
     if (overtaken()) return;
+    if (!session.signedIn) return signInEnded();
     clear(root, h('div', { class: 'center' }, h('p', { class: 'problem' }, problemLine(err, 'reading your worlds', 'read'))));
     return;
   }

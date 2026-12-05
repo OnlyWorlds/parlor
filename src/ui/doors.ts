@@ -156,7 +156,7 @@ export function confirmJoinView(root: HTMLElement, preview: OwJoinPreview, onJoi
   join.focus();
 }
 
-export function worldsView(root: HTMLElement, onOpen: (w: AccountWorld) => void, onJoined: (worldId: string) => void): void {
+export function worldsView(root: HTMLElement, onOpen: (w: AccountWorld) => void, onJoined: (worldId: string) => void, onSignInEnded: () => void): void {
   // The worlds as the OnlyWorlds Dashboard shows them: the ones you own, then those shared with you, each a grid of
   // cards in name order.
   const list = h('div', { class: 'wsecs', 'data-part': 'worlds' }, h('p', { class: 'sys' }, 'Reading your worlds…'));
@@ -241,7 +241,10 @@ export function worldsView(root: HTMLElement, onOpen: (w: AccountWorld) => void,
     const { own, shared } = splitWorlds(worlds);
     clear(list, section('Your worlds', own), section('Shared with you', shared));
   }).catch(() => {
-    if (shown || n !== asked) return; // a later read that fails keeps the list already shown
+    if (n !== asked || !list.isConnected) return; // a newer read, or the page has moved on (a room opened)
+    // The token was refused and this browser signed out: the sign-in, with the reason, never a dead list.
+    if (!session.signedIn) return onSignInEnded();
+    if (shown) return; // a later read that fails keeps the list already shown
     clear(list, h('p', { class: 'problem' }, 'Your worlds could not be read. Sign out and in again.'));
   }); };
   void readList();

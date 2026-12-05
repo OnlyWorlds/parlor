@@ -71,6 +71,8 @@ async function walk(engine, tag) {
       return json(200, { world_id: WORLD, world_name: 'The Reach', role: 'contributor' });
     }
     if (u.pathname === '/api/v2/account/worlds') {
+      // Sign out everywhere (keel D341): the account token answers key_revoked.
+      if (keel.mode === 'revoked') return json(401, { error: { type: 'authentication_error', code: 'key_revoked', message: 'This token has been revoked.' } });
       return json(200, { data: [{ id: WORLD, name: 'The Reach', role: 'collaborator', member_role: 'contributor' }] });
     }
     return json(404, { error: { code: 'not_found' } });
@@ -216,6 +218,23 @@ async function walk(engine, tag) {
   await page.waitForFunction(() => document.querySelector('.land > p.problem:not([hidden])'), null, { timeout: 15000 });
   check(tag, await page.getByRole('heading', { name: 'Join The Reach' }).isVisible(), 'Cancel over an invite: the invite still waits');
   keel.mode = 'ok';
+
+  // A revoked sign-in (Sign out everywhere) met by a reload on a room's address, then on Your worlds:
+  // each lands on the sign-in with the reason, never a sentence with no way on.
+  for (const [where, hash] of [['a room', `#/w/${WORLD}`], ['Your worlds', '#/']]) {
+    await fresh(`${PROD}/#/`);
+    await button().click();
+    await page.waitForFunction(() => !!localStorage.getItem('parlor.session.v1'), null, { timeout: 15000 });
+    keel.mode = 'revoked';
+    // A new document on the address (a hash-only goto would route in the same page, not load it).
+    await page.goto('about:blank');
+    await page.goto(`${PROD}/${hash}`);
+    const landed = await button().waitFor({ timeout: 15000 }).then(() => true, () => false);
+    const said = await page.evaluate(() => document.body.innerText);
+    check(tag, landed && said.includes('Your sign-in ended on OnlyWorlds'), `a revoked sign-in reloaded on ${where}: the sign-in, with why ("${said.replace(/\s+/g, ' ').slice(0, 160)}")`);
+    check(tag, (await stored()) === null, `a revoked sign-in reloaded on ${where}: nothing kept`);
+    keel.mode = 'ok';
+  }
 
   check(tag, violations.length === 0, `0 policy violations${violations.length ? ': ' + violations.join(' | ') : ''}`);
   check(tag, errors.length === 0, `no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
