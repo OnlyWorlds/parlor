@@ -1196,7 +1196,7 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
     nameCard.hidden = !room.needsName() || room.needsPin();
     const seat = space === 'team' ? null : seatsNow.get(space) ?? null;
     const ls = room.lines();
-    const shownLines: Threaded[] = seat?.character ? seatRoom(ls, seat.character) : thread(ls);
+    const shownLines: Threaded[] = seat?.character ? seatRoom(ls, seat.character, room.els) : thread(ls);
     const entries = new Map<string, { title: string }>(room.board().map(e => [e.id, e]));
     const workItems = new Map<string, { title: string }>();
     for (const w of room.work()) { entries.set(w.id, w); workItems.set(w.id, w); }
@@ -1245,7 +1245,10 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
   function messageLine(l: Line, entries: Map<string, { title: string }>, partsBy: ReadonlyMap<string, DesignPart>): HTMLElement {
     // A board entry or a work item leads; else the design parts it names, each by its name now (the gate's S2, N3).
     const designs = room.designsOf(l, partsBy);
-    const answering = (l.parent ? entries.get(l.parent) : undefined) ?? (l.about ? entries.get(l.about) : undefined);
+    // A work item may be any entry of its relations (the room profile, serial 151): the first the room holds as one.
+    const rel = Array.isArray(l.el.relations) ? (l.el.relations as unknown[]).filter((x): x is string => typeof x === 'string') : [];
+    const about = rel.find(id => entries.has(id));
+    const answering = (l.parent ? entries.get(l.parent) : undefined) ?? (about ? entries.get(about) : undefined);
     const ai = room.isAi(l.by, l.el.changed_via);
     const name = room.name(l.by);
     const hidden = room.hidden.has(l.id);
@@ -1835,9 +1838,11 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
   let boardKey = '';
   function drawBoard(): void {
     const entries = room.board();
+    // Each entry's answers counted in one pass over the lines, as answers() counts them (the climb walks every chain once).
+    const counts = room.answerCounts(entries.map(e => e.id));
     const view = entries.map(e => ({
       e, mine: room.canRetire(e.by), hidden: room.hidden.has(e.id) || (!room.isHost && e.el.hidden === true),
-      who: e.waitsOn ? room.characterName(e.waitsOn) : 'anyone', by: room.name(e.by), answers: room.answers(e.id).length,
+      who: e.waitsOn ? room.characterName(e.waitsOn) : 'anyone', by: room.name(e.by), answers: counts.get(e.id) ?? 0,
     }));
     const key = JSON.stringify([view.map(v => [v.e.id, v.e.title, v.e.text, v.e.colour, v.mine, v.hidden, v.who, v.by, v.answers]),
       room.canWrite, room.isHost, boardOpen]);
@@ -1950,9 +1955,12 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
       ...(w.forWho ? [room.characterName(w.forWho)] : []),
       ...w.forTitles.map(t => `whoever holds ${room.elementName(t) ?? 'a Title'}`),
     ].join(' or ');
-    const view = room.work().map(w => ({
+    const items = room.work();
+    // Each item's answers counted in one pass over the lines, as answers() counts them.
+    const counts = room.answerCounts(items.map(w => w.id));
+    const view = items.map(w => ({
       w, can: room.canRetire(w.by), hidden: room.hidden.has(w.id) || (!room.isHost && w.el.hidden === true),
-      who: whoOf(w), addr: room.addressOf(w), by: room.name(w.by), answers: room.answers(w.id).length,
+      who: whoOf(w), addr: room.addressOf(w), by: room.name(w.by), answers: counts.get(w.id) ?? 0,
       els: w.elements.map(x => ({ ...x, name: x.here ? room.elementName(x.id) : null, opens: x.here && room.cardable(x.id) })),
       // One name per taker: a double take from two tabs is one person (the Take gate's T2-G1).
       takers: [...new Set(w.takes.map(t => t.by))].map(by => room.name(by)), mine: room.hasTaken(w.id),

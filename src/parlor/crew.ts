@@ -145,9 +145,11 @@ export function thread(lines: readonly Line[]): Threaded[] {
 /**
  * A seat's room: every room line addressed to the seat's Character (a Message whose `characters` holds it; a report
  * never, whatever it touched), and every line that answers one of them, down the parent chain, whether or not it names
- * the seat again. Threaded, so a reply shows under its parent.
+ * the seat again. Threaded, so a reply shows under its parent. The chain goes up through every parent `held` holds
+ * that is no line (a Note, a lore message: the message profile's thread walk, serial 151), each id once, and ends at
+ * a parent held nowhere.
  */
-export function seatRoom(lines: readonly Line[], character: string): Threaded[] {
+export function seatRoom(lines: readonly Line[], character: string, held: ReadonlyMap<string, El> = new Map()): Threaded[] {
   const byId = new Map(lines.map(l => [l.id, l]));
   const memo = new Map<string, boolean>();
   const inRoom = (l: Line): boolean => {
@@ -156,7 +158,17 @@ export function seatRoom(lines: readonly Line[], character: string): Threaded[] 
     // A loop of parents reads as not in the room until something in it is addressed.
     memo.set(l.id, false);
     let yes = !l.report && l.to.includes(character);
-    if (!yes && l.parent) { const p = byId.get(l.parent); if (p) yes = inRoom(p); }
+    // Up to the nearest line above, through what is held and is no line; that line's answer is this one's.
+    const visited = new Set([l.id]);
+    let p = l.parent;
+    while (!yes && p && !visited.has(p)) {
+      visited.add(p);
+      const up = byId.get(p);
+      if (up) { yes = inRoom(up); break; }
+      const el = held.get(p);
+      const next = el?.parent_narrative;
+      p = typeof next === 'string' ? next : null;
+    }
     memo.set(l.id, yes);
     return yes;
   };

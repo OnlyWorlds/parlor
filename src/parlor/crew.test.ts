@@ -176,6 +176,22 @@ describe('threads and a seat\'s room', () => {
   it('keeps a loop of parents out of a room nothing in it is addressed to', () => {
     expect(seatRoom(lines, 'c-other').map(t => t.line.id)).toEqual(['f']);
   });
+
+  it('walks up through a held parent that is no line (a Note, mail) to the line above it (serial 151)', () => {
+    const more = [
+      ...els,
+      { id: 'note', type: 'narrative', supertype: 'Note', name: 'note', parent_narrative: 'b', x_room_of: WORLD, created_at: '2026-11-18T10:12:00Z' } as El,
+      line('h', '2026-11-18T10:13:00Z', { parent_narrative: 'note' }),
+      // Mail is addressed to the seat, but it is no line: a reply under it alone is in no seat's room.
+      line('i', '2026-11-18T10:14:00Z', { parent_narrative: 'mail' }),
+      // A parent held nowhere ends the walk.
+      line('j', '2026-11-18T10:15:00Z', { parent_narrative: 'gone' }),
+    ];
+    const held = new Map(more.map(e => [e.id, e]));
+    expect(seatRoom(readLines(more), 'c-v', held).map(t => t.line.id)).toEqual(['b', 'c', 'd', 'h']);
+    // Without what is held, the walk ends at the Note, as before.
+    expect(seatRoom(readLines(more), 'c-v').map(t => t.line.id)).toEqual(['b', 'c', 'd']);
+  });
 });
 
 const workItem = (id: string, at: string, over: Record<string, unknown> = {}): El =>
