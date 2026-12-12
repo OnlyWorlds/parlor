@@ -1,7 +1,7 @@
 /**
- * Sign out from a button: the sign-in is forgotten here at once, its token ended on onlyworlds.com
- * (session.signOut, at most 8 s), then the page starts again. When onlyworlds.com did not confirm the
- * token ended, the landing after the reload says so, once.
+ * Sign out from a button: the sign-in is forgotten here at once, its world keys revoked when they can be
+ * and its token ended on onlyworlds.com (session.signOut, at most 14 s), then the page starts again. When onlyworlds.com did not
+ * confirm the token ended, the landing after the reload says so, once.
  */
 import { session } from '../parlor/session';
 

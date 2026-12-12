@@ -7,6 +7,9 @@ const STORE = 'parlor.session.v1';
 const TOKEN = 'ow_a_' + 'm'.repeat(40);
 const OTHER = 'ow_a_' + 'q'.repeat(40);
 const ID = '0b9e8c1a-7d4f-4e2b-9a61-3c5d7e9f1a2b';
+const K1 = 'ow_w_' + 'a'.repeat(40);
+const K2 = 'ow_w_' + 'b'.repeat(40);
+const R2 = 'ow_r_' + 'c'.repeat(40);
 const ID2 = '5f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f';
 const store = vi.hoisted(() => {
   const m = new Map<string, string>();
@@ -33,11 +36,14 @@ let sent: Sent[];
 let answer: () => Promise<Response>;
 /** A world key's mint waits on this. */
 let mintHold: Promise<void>;
+/** What keel answers a world key DELETE. */
+let keyAnswer: () => Promise<Response>;
 beforeEach(() => {
   store.clear();
   sent = [];
   answer = async () => new Response(null, { status: 204 });
   mintHold = Promise.resolve();
+  keyAnswer = async () => new Response(null, { status: 204 });
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const headers = new Headers(init?.headers);
@@ -55,7 +61,13 @@ beforeEach(() => {
       await mintHold;
       return json({ id: 'key-1', key: 'ow_w_' + 'z'.repeat(40), scope: 'WRITE' }, 201);
     }
-    if (/\/account\/worlds\/[^/]+\/keys\/[^/]+$/.test(url) && method === 'DELETE') return new Response(null, { status: 204 });
+    if (/\/account\/worlds\/[^/]+\/keys\/[^/]+$/.test(url) && method === 'DELETE') {
+      const signal = init?.signal;
+      return Promise.race([
+        keyAnswer(),
+        new Promise<Response>((_, reject) => signal?.addEventListener('abort', () => reject(signal.reason ?? new DOMException('aborted', 'AbortError')))),
+      ]);
+    }
     if (url.endsWith('/auth/login')) return json({ meta: { session_token: 'sess' } });
     if (url.endsWith('/account/tokens') && method === 'POST') return json({ token: TOKEN, id: ID, name: 'Parlor in Chrome', last4: 'mmmm' }, 201);
     if (url.endsWith('/account')) return json({ id: 'acc-1', username: 'ada' });
@@ -65,7 +77,7 @@ beforeEach(() => {
 });
 
 const deletes = () => sent.filter(s => s.method === 'DELETE');
-const kept = () => JSON.parse(store.get(STORE) ?? 'null') as { token: string; tokenId?: string } | null;
+const kept = () => JSON.parse(store.get(STORE) ?? 'null') as { token: string; tokenId?: string; keyIds?: Record<string, string> } | null;
 
 describe('the id is kept at every door', () => {
   it('a password sign-in keeps the id keel answered', async () => {
@@ -200,14 +212,88 @@ describe('two tabs', () => {
     expect(deletes().map(d => [d.url.split('/').pop(), d.bearer])).toEqual([[ID, `Bearer ${TOKEN}`]]);
     expect(kept()).toMatchObject({ token: OTHER, tokenId: ID2 });
   });
-  it('the same account signed in again in another tab: both tokens the sign-out forgets end', async () => {
-    store.set(STORE, JSON.stringify({ token: TOKEN, tokenId: ID, login: 'ada', accountId: 'acc-1', keys: {} }));
+  it('the same account signed in again in another tab: nothing ends at the sign-in; Sign out ends the keys, then both tokens', async () => {
+    store.set(STORE, JSON.stringify({ token: TOKEN, tokenId: ID, login: 'ada', accountId: 'acc-1', keys: { w1: K1 }, keyIds: { [K1]: 'key-a' } }));
     const mine = await tab();
     const theirs = await tab();
     theirs.adopt(OTHER, { id: 'acc-1', username: 'ada' }, ID2);
+    await new Promise(r => setTimeout(r, 0));
+    // A replaced token is not ended at the sign-in: a Sign in with OnlyWorlds token's end would take the keys the record keeps.
+    expect(deletes()).toHaveLength(0);
+    expect(kept()).toMatchObject({ token: OTHER, tokenId: ID2, keys: { w1: K1 }, keyIds: { [K1]: 'key-a' } });
     expect(await mine.signOut()).toEqual({ tokenKept: false });
-    expect(deletes().map(d => [d.url.split('/').pop(), d.bearer]).sort()).toEqual([[ID, `Bearer ${TOKEN}`], [ID2, `Bearer ${OTHER}`]].sort());
+    // The stored record first, on its live token: its key; then the tokens, the stored one first.
+    expect(deletes().map(d => [d.url.replace(/^.*\/api\/v2/, ''), d.bearer])).toEqual([
+      ['/account/worlds/w1/keys/key-a', `Bearer ${OTHER}`],
+      [`/account/tokens/${ID2}`, `Bearer ${OTHER}`],
+      [`/account/tokens/${ID}`, `Bearer ${TOKEN}`],
+    ]);
     expect(kept()).toBeNull();
+  });
+  it('a sign-in of the same token, or another account, ends nothing', async () => {
+    const s = await tab();
+    s.adopt(TOKEN, { id: 'acc-1', username: 'ada' }, ID);
+    s.adopt(TOKEN, { id: 'acc-1', username: 'ada' }, ID);
+    s.adopt(OTHER, { id: 'acc-2', username: 'bo' }, ID2);
+    await new Promise(r => setTimeout(r, 0));
+    expect(deletes()).toHaveLength(0);
+  });
+});
+
+describe('the kept world keys', () => {
+  it('a minted key keeps its id; Sign out revokes write and read keys by id on the token, before the token', async () => {
+    const s = await tab();
+    s.adopt(TOKEN, { id: 'acc-1', username: 'ada' }, ID);
+    s.setPin('1234');
+    await s.worldClient({ id: 'w1', role: 'collaborator', member_role: 'contributor' } as never);
+    expect(kept()).toMatchObject({ keys: { w1: 'ow_w_' + 'z'.repeat(40) }, keyIds: { ['ow_w_' + 'z'.repeat(40)]: 'key-1' } });
+    const rec = JSON.parse(store.get(STORE)!);
+    rec.readKeys = { w2: R2 };
+    rec.keyIds[R2] = 'key-r';
+    rec.keys.w3 = 'ow_w_' + 'o'.repeat(40); // kept before ids: not sent
+    store.set(STORE, JSON.stringify(rec));
+    sent = [];
+    expect(await s.signOut()).toEqual({ tokenKept: false });
+    expect(deletes().map(d => [d.url.replace(/^.*\/api\/v2/, ''), d.bearer, d.keepalive])).toEqual([
+      ['/account/worlds/w1/keys/key-1', `Bearer ${TOKEN}`, true],
+      ['/account/worlds/w2/keys/key-r', `Bearer ${TOKEN}`, true],
+      [`/account/tokens/${ID}`, `Bearer ${TOKEN}`, true],
+    ]);
+  });
+  for (const [name, status] of [['a 500', 500], ['a 401', 401], ['a 404 (the world deleted since)', 404]] as const) {
+    it(`a key answered with ${name} says nothing: the token still ends, and only its end is said`, async () => {
+      keyAnswer = async () => new Response(status === 500 ? null : JSON.stringify({ detail: 'x' }), { status });
+      store.set(STORE, JSON.stringify({ token: TOKEN, tokenId: ID, login: 'ada', accountId: 'acc-1', keys: { w1: K1, w2: K2 }, keyIds: { [K1]: 'key-a', [K2]: 'key-b' } }));
+      const s = await tab();
+      expect(await s.signOut()).toEqual({ tokenKept: false });
+      expect(deletes().map(d => d.url.split('/').pop())).toEqual(['key-a', 'key-b', ID]);
+    });
+  }
+  it('keys that never answer hold the token back at most 3 s, then the token ends', async () => {
+    vi.useFakeTimers();
+    try {
+      keyAnswer = () => new Promise<Response>(() => {});
+      store.set(STORE, JSON.stringify({ token: TOKEN, tokenId: ID, login: 'ada', accountId: 'acc-1', keys: { w1: K1, w2: K2 }, keyIds: { [K1]: 'key-a', [K2]: 'key-b' } }));
+      const s = await tab();
+      let out: unknown = null;
+      void s.signOut().then(r => { out = r; });
+      await vi.advanceTimersByTimeAsync(2_900);
+      expect(deletes().map(d => d.url.split('/').pop())).toEqual(['key-a', 'key-b']);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(out).toEqual({ tokenKept: false });
+      expect(deletes().map(d => d.url.split('/').pop())).toEqual(['key-a', 'key-b', ID]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('a key forgotten as dead loses its id', async () => {
+    const s = await tab();
+    s.adopt(TOKEN, { id: 'acc-1', username: 'ada' }, ID);
+    s.setPin('1234');
+    const world = { id: 'w1', role: 'collaborator', member_role: 'contributor' } as never;
+    await s.worldClient(world);
+    s.forgetKey('w1');
+    expect(kept()?.keyIds ?? {}).toEqual({});
   });
 });
 
