@@ -96,7 +96,7 @@ export async function beginOnlyWorldsSignIn(resume: Resume, navigate?: (url: str
 }
 
 export type SignInOutcome =
-  | { ok: true; token: string; account: { id: string; username: string } }
+  | { ok: true; token: string; tokenId: string | null; account: { id: string; username: string } }
   | { ok: false; cancelled: boolean; error: unknown };
 
 class NoStorage extends Error {}
@@ -121,7 +121,7 @@ export function startSignInCallback(href: string = location.href, fetchImpl?: ty
     history.replaceState(null, '', `/${SIGNING_IN_HASH}`);
   } catch { /* the address stays; the router still runs */ }
   return pending.then(
-    (r): SignInOutcome => ({ ok: true, token: r.token, account: { id: r.account.id, username: r.account.username } }),
+    (r): SignInOutcome => ({ ok: true, token: r.token, tokenId: r.tokenId ?? null, account: { id: r.account.id, username: r.account.username } }),
     (error: unknown): SignInOutcome => ({ ok: false, cancelled, error }),
   );
 }
@@ -165,7 +165,7 @@ export interface Landing {
 export function applySignInOutcome(outcome: SignInOutcome, resume: Resume): Landing {
   if (outcome.ok) {
     if (detectKeyKind(outcome.token) !== 'account') return { hash: '#/', join: resume.join, problem: NOT_KEPT_LINE };
-    session.adopt(outcome.token, outcome.account);
+    session.adopt(outcome.token, outcome.account, outcome.tokenId);
     return { hash: resume.hash ?? '#/', join: resume.join, signedIn: true };
   }
   // Signed in, the button was never offered: a return that did not sign in is not this browser's

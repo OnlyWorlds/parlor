@@ -33,6 +33,8 @@ export type AccountWorld = OwAccountWorld;
 
 interface Stored {
   token: string;
+  /** keel's id for the token, as the sign-in answered it: Sign out ends the token by it. A record kept before 2026-12-12 has none. */
+  tokenId?: string;
   login: string;
   /** keel's account id, when the door named it: keys and the PIN outlive a sign-in only for the same id. */
   accountId?: string;
@@ -140,6 +142,36 @@ export function signInLine(err: unknown): string {
 export function joinCodeIn(text: string): string | null {
   const m = /ow_j_[\w-]{16,128}/.exec(text);
   return m ? m[0] : null;
+}
+
+/**
+ * End one token on keel by its id (DELETE /account/tokens/{id}, the token its own bearer), until
+ * `signal` ends the wait. True when keel answers it ended (a 2xx) or that the token no longer works
+ * (a 401: ended before); false for anything else, a record with no id included.
+ */
+async function endToken(rec: Stored, signal: AbortSignal): Promise<boolean> {
+  if (!rec.tokenId || signal.aborted) return false;
+  const ctl = new AbortController();
+  const stop = () => ctl.abort();
+  signal.addEventListener('abort', stop);
+  const client = new OwV2Client({ apiKey: rec.token, baseUrl: apiBase() });
+  const id = rec.tokenId;
+  const send = (keepalive: boolean) => client.revokeAccountToken(id, { signal: ctl.signal, keepalive });
+  try {
+    try {
+      // keepalive: a tab closed during the wait still sends it.
+      await send(true);
+    } catch (err) {
+      // A browser may refuse a keepalive request that needs a preflight: once more without it.
+      if (ctl.signal.aborted || err instanceof OwApiError) throw err;
+      await send(false);
+    }
+    return true;
+  } catch (err) {
+    return err instanceof OwApiError && err.status === 401;
+  } finally {
+    signal.removeEventListener('abort', stop);
+  }
 }
 
 /** keel's profile (`GET /account`): the account's id and username, or null when it does not answer in time. */
@@ -251,12 +283,13 @@ class Session {
       password,
       tokenName: tokenName(),
     });
+    const tokenId = typeof signed.id === 'string' && signed.id ? signed.id : null;
     // The password's answer names no account; keel's profile does, when it answers, and the keys and PIN
     // the browser holds now are judged against it. The token is kept once, after the profile: a record
     // with no account id in between would read to every other tab as another account.
     const who = await whoIs(signed.token);
-    if (who) this.adopt(signed.token, who);
-    else this.adopt(signed.token, { username: id }, null);
+    if (who) this.adopt(signed.token, who, tokenId);
+    else this.adopt(signed.token, { username: id }, tokenId, null);
   }
 
   /**
@@ -264,11 +297,15 @@ class Session {
    * account's: they stay only when keel named the same account as the record before (`before`,
    * the record this browser holds now, another tab's keys included); otherwise this browser starts clean.
    */
-  adopt(token: string, account: { id?: string; username: string }, before: Stored | null = load() ?? this.s): void {
+  adopt(token: string, account: { id?: string; username: string }, tokenId: string | null = null, before: Stored | null = load() ?? this.s): void {
     const same = !!before?.accountId && !!account.id && before.accountId === account.id;
-    this.s = same && before
-      ? { ...before, token, login: account.username || before.login }
-      : { token, login: account.username, ...(account.id ? { accountId: account.id } : {}), keys: {} };
+    const id = tokenId ? { tokenId } : {};
+    if (same && before) {
+      const { tokenId: _old, ...rest } = before;
+      this.s = { ...rest, token, ...id, login: account.username || before.login };
+    } else {
+      this.s = { token, ...id, login: account.username, ...(account.id ? { accountId: account.id } : {}), keys: {} };
+    }
     this.seenOwn = save(this.s);
     dropSignInRecord();
   }
@@ -279,16 +316,72 @@ class Session {
     return this.persist(s => { s.pin = p; });
   }
 
-  /** Sign this tab out, and the browser with it while the stored record is this tab's account: one another tab signed in since is that tab's. */
-  signOut(): void {
+  /**
+   * Sign out: forget the sign-in here at once (`forget`), then end on keel each token it dropped, by
+   * the id its sign-in answered, the token itself the bearer. At most 11 s in all: up to 3 s for a
+   * mint in flight to land (`settle`), then 8 s shared by the token ends.
+   * `tokenKept` when keel did not confirm one ended (no id kept, no answer, a refusal): it stays
+   * on the account until it is removed there.
+   */
+  async signOut(): Promise<{ tokenKept: boolean }> {
+    const dropped = this.forget();
+    await this.settle();
+    // What did not land is the old token's: a later sign-out in this page never waits on it again.
+    this.pending.clear();
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 8000);
+    // One after the other: a Sign in with OnlyWorlds token's keys pass to another live token of the tool.
+    let tokenKept = false;
+    try {
+      for (const rec of dropped) if (!(await endToken(rec, ctl.signal))) tokenKept = true;
+    } finally {
+      clearTimeout(timer);
+    }
+    return { tokenKept };
+  }
+
+  /** Mints and key take-backs in flight: a sign-out waits for them (at most 3 s), so none goes out on a token it ended. */
+  private pending = new Set<Promise<unknown>>();
+
+  private track<T>(p: Promise<T>): Promise<T> {
+    this.pending.add(p);
+    const done = () => { this.pending.delete(p); };
+    p.then(done, done);
+    return p;
+  }
+
+  /** Wait for what is in flight, and for what it starts as it lands (a take-back after a mint), at most 3 s in all. */
+  private async settle(): Promise<void> {
+    const deadline = Date.now() + 3000;
+    while (this.pending.size) {
+      const left = deadline - Date.now();
+      if (left <= 0) return;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([
+        Promise.allSettled([...this.pending]),
+        new Promise<void>(resolve => { timer = setTimeout(resolve, left); }),
+      ]);
+      clearTimeout(timer);
+    }
+  }
+
+  /**
+   * Forget this tab's sign-in, and the browser's with it while the stored record is this tab's account:
+   * one another tab signed in since is that tab's. Sends nothing; answers the records it dropped (this
+   * tab's own, and the stored one it erased when that holds another token).
+   */
+  private forget(): Stored[] {
     const mine = this.s;
     this.s = null;
     this.seenOwn = false;
     const stored = load();
-    if (stored && (!mine || !sameAccount(stored, mine))) return;
+    const dropped: Stored[] = mine ? [mine] : [];
+    if (stored && (!mine || !sameAccount(stored, mine))) return dropped;
+    if (stored && stored.token !== mine?.token) dropped.push(stored);
     save(null);
     dropSignInRecord();
     forgetKeptRemovals();
+    return dropped;
   }
 
   private account(): OwV2Client {
@@ -309,7 +402,7 @@ class Session {
       if (err instanceof OwApiError && err.status === 401) {
         const stored = load();
         if (stored && this.s && sameAccount(stored, this.s) && stored.token !== refused) this.s = stored;
-        else this.signOut();
+        else this.forget();
       }
       throw err;
     }
@@ -401,7 +494,11 @@ class Session {
    * for by it and taken back by the id keel names. A 4xx made nothing. No key this browser holds is ever
    * asked for: the lost answer's key never reached it.
    */
-  private async mint(worldId: string, scope: 'read' | 'write'): Promise<{ id: string; key: string; token: string }> {
+  private mint(worldId: string, scope: 'read' | 'write'): Promise<{ id: string; key: string; token: string }> {
+    return this.track(this.mintOnce(worldId, scope));
+  }
+
+  private async mintOnce(worldId: string, scope: 'read' | 'write'): Promise<{ id: string; key: string; token: string }> {
     const idempotencyKey = crypto.randomUUID();
     // The token the mint goes out on (withAccount's client is made in this same tick): a take-back uses it.
     const token = this.s?.token ?? '';
@@ -409,11 +506,11 @@ class Session {
     try {
       minted = await this.withAccount(c => c.mintWorldKey(worldId, { scope, name: tokenName(), idempotencyKey }));
     } catch (err) {
-      if (!(err instanceof OwApiError && err.status >= 400 && err.status < 500)) await this.takeBackLostMint(worldId, idempotencyKey);
+      if (!(err instanceof OwApiError && err.status >= 400 && err.status < 500)) await this.takeBackLostMint(worldId, idempotencyKey, token);
       throw err;
     }
     if (!minted?.key) {
-      await this.takeBackLostMint(worldId, idempotencyKey);
+      await this.takeBackLostMint(worldId, idempotencyKey, token);
       throw new Error('no key in the answer');
     }
     return { id: minted.id, key: minted.key, token };
@@ -434,7 +531,7 @@ class Session {
       else slot[worldId] = minted.key;
     });
     if (kept && !theirs) return minted.key;
-    if (minted.token) void this.revokeQuietly(worldId, minted.id, minted.token);
+    if (minted.token) void this.track(this.revokeQuietly(worldId, minted.id, minted.token));
     if (!kept) throw new SignedOutElsewhere();
     return theirs!;
   }
@@ -447,9 +544,11 @@ class Session {
   }
 
   /** The key a lost mint made, asked by its Idempotency-Key and revoked by the id keel names; quiet, 8 s each. */
-  private async takeBackLostMint(worldId: string, idempotencyKey: string): Promise<void> {
+  private async takeBackLostMint(worldId: string, idempotencyKey: string, token: string): Promise<void> {
+    if (!token) return;
     try {
-      const c = this.account();
+      // On the token the mint went out on: a sign-out meanwhile has forgotten it here, and waits for this.
+      const c = new OwV2Client({ apiKey: token, baseUrl: apiBase() });
       const row = await c.madeWorldKey(worldId, idempotencyKey, { signal: AbortSignal.timeout(8000) });
       if (!row || row.revoked) return;
       await c.revokeWorldKey(worldId, row.id, { signal: AbortSignal.timeout(8000) });

@@ -8,6 +8,7 @@ import { apiBase, session, signInLine, joinCodeIn, SignedOutElsewhere, ELSEWHERE
 import { beginOnlyWorldsSignIn, canSignInWithOnlyWorlds, NEEDS_CONNECTION_LINE, NO_STORAGE_LINE, type Resume } from '../parlor/signin';
 import { splitWorlds } from '../parlor/worlds';
 import { h, clear, initial } from './dom';
+import { signOutAndReload } from './sign-out';
 
 const SITE = 'https://www.onlyworlds.com';
 
@@ -211,7 +212,7 @@ export function worldsView(root: HTMLElement, onOpen: (w: AccountWorld) => void,
       h('label', { for: 'pin' }, 'Your PIN'),
       h('div', { class: 'row' }, pin, h('button', { class: 'btn std', type: 'button', onclick: savePin }, 'Keep')),
       pinNote,
-      h('div', { class: 'btns' }, h('button', { class: 'btn quiet', type: 'button', onclick: () => { session.signOut(); location.hash = ''; location.reload(); } }, 'Sign out'))),
+      h('div', { class: 'btns' }, h('button', { class: 'btn quiet', type: 'button', onclick: (ev: Event) => { void signOutAndReload(ev.currentTarget as HTMLButtonElement); } }, 'Sign out'))),
   ));
 
   const cardFor = (w: AccountWorld) => h('li', null, h('button', { class: 'wcard', type: 'button', onclick: () => { savePinIfChanged(); onOpen(w); } },

@@ -14,6 +14,15 @@ const store = vi.hoisted(() => {
   };
   return m;
 });
+// No request leaves the test: a sign-out ends its token with a DELETE (answered here as done).
+const requests = vi.hoisted(() => {
+  const r: string[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    r.push(`${init?.method ?? 'GET'} ${String(input)}`);
+    return new Response(null, { status: 204 });
+  }) as typeof fetch;
+  return r;
+});
 
 import { applySignInOutcome, canSignInWithOnlyWorlds, isSignInCallback, resumeOf, signInCallbackLine, takeResume, NOT_KEPT_LINE } from './signin';
 import { session, SIGN_IN_RECORD_KEY, RESUME_KEY } from './session';
@@ -122,24 +131,27 @@ describe('P4, the token kept; keys and the PIN only for the same account', () =>
     expect(takeResume()).toEqual({ join: CODE });
     expect(takeResume()).toEqual({});
   });
-  it('a return that signed in lands where the person was going, named as signed in', () => {
+  it('a return that signed in lands where the person was going, named as signed in', async () => {
     session.signOut();
-    const l = applySignInOutcome({ ok: true, token: TOKEN, account: { id: 'acc-1', username: 'wren' } }, { join: CODE, hash: '#/w/abc' });
+    const l = applySignInOutcome({ ok: true, token: TOKEN, tokenId: 'tid-1', account: { id: 'acc-1', username: 'wren' } }, { join: CODE, hash: '#/w/abc' });
     expect(l).toEqual({ hash: '#/w/abc', join: CODE, signedIn: true });
     expect(session.signedIn).toBe(true);
     expect(session.login).toBe('wren');
     expect(kept()?.token).toBe(TOKEN);
-    session.signOut();
+    expect(kept()?.tokenId).toBe('tid-1');
+    requests.length = 0;
+    await session.signOut();
+    expect(requests).toEqual(['DELETE https://www.onlyworlds.com/api/v2/account/tokens/tid-1']);
   });
   it('signed out, then in: a work item\'s address comes back whole, not cut to the room', () => {
     session.signOut();
-    const l = applySignInOutcome({ ok: true, token: TOKEN, account: { id: 'acc-1', username: 'wren' } }, resumeOf({ hash: '#/w/abc/work/i-1' }));
+    const l = applySignInOutcome({ ok: true, token: TOKEN, tokenId: 'tid-1', account: { id: 'acc-1', username: 'wren' } }, resumeOf({ hash: '#/w/abc/work/i-1' }));
     expect(l).toEqual({ hash: '#/w/abc/work/i-1', signedIn: true, join: undefined });
     session.signOut();
   });
   it('a token of another kind is not kept', () => {
     session.signOut();
-    const l = applySignInOutcome({ ok: true, token: 'ow_k_' + 'x'.repeat(40), account: { id: 'a', username: 'w' } }, { join: CODE });
+    const l = applySignInOutcome({ ok: true, token: 'ow_k_' + 'x'.repeat(40), tokenId: null, account: { id: 'a', username: 'w' } }, { join: CODE });
     expect(l.problem).toBe(NOT_KEPT_LINE);
     expect(l.join).toBe(CODE);
     expect(session.signedIn).toBe(false);

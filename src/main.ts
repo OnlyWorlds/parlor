@@ -16,6 +16,7 @@ import { signInView, confirmJoinView, worldsView, previewOf, elsewhereView } fro
 import { roomView } from './ui/room-view';
 import { h, clear, notice } from './ui/dom';
 import { watchPresses } from './ui/press';
+import { signOutAndReload, signOutSaying, takeSignOutKept } from './ui/sign-out';
 
 // The code is traded first, before the router or any other request (contract P2).
 let signingIn: Promise<SignInOutcome> | null = isSignInCallback() ? startSignInCallback() : null;
@@ -40,7 +41,7 @@ function setPendingJoin(code: string | null): void {
 }
 let joinWithoutAsking = false;
 /** A refusal from the round trip, said once on the landing (P7). */
-let landingProblem: string | undefined;
+let landingProblem: string | undefined = takeSignOutKept();
 /** "Use another account": the landing opens on the password form. */
 let openForm = false;
 /** Signed in by a return just now: the room it lands in names the account (the gate's G2). */
@@ -56,10 +57,9 @@ function captureJoin(): void {
   }
 }
 
-function signOutHere(): void {
-  session.signOut();
-  location.hash = '';
-  location.reload();
+function signOutHere(ev?: Event): void {
+  const button = ev?.currentTarget instanceof HTMLButtonElement ? ev.currentTarget : undefined;
+  void signOutAndReload(button);
 }
 
 /** The exchange's answer: the token kept, then the address set once with no entry to come back to (P11). */
@@ -135,9 +135,12 @@ async function route(): Promise<void> {
         void route();
       }, () => {
         // Another account: this browser's parlor signs out, the invite waits for the password form.
-        session.signOut();
-        openForm = true;
-        void route();
+        clear(root, h('div', { class: 'center' }, h('p', { class: 'sys' }, 'Signing out…')));
+        void signOutSaying().then(line => {
+          landingProblem = line;
+          openForm = true;
+          void route();
+        });
       }, () => {
         // Not now: the invite is let go, the tab is free (C3).
         setPendingJoin(null);
