@@ -10,7 +10,7 @@
 //   A control: PARLOR_URL at a build before the team world, where the earlier sitting's line, the room's line and the Crew tab's own row fail.
 import { OwV2Client } from '@onlyworlds/sdk';
 import { chromium, firefox } from 'playwright';
-import { account, readState, writeState, accountCall, API } from './accounts.mjs';
+import { account, credentials, readState, writeState, accountCall, API } from './accounts.mjs';
 import { newSitting, newLine } from '../src/parlor/shapes.ts';
 
 const GUEST = 'crew-walk-a';
@@ -42,7 +42,7 @@ await make('narrative', newLine(now, null, null, second.id));
 
 // The guest: its own token, its role lowered for the walk and put back after.
 const g = account(GUEST);
-const signed = await new OwV2Client({ baseUrl: API }).signInWithPassword({ email: g.email, password: g.password, tokenName: 'Parlor walk S450' });
+const signed = await new OwV2Client({ baseUrl: API }).signInWithPassword({ ...credentials(g), tokenName: 'Parlor walk S450' });
 s.tokens[GUEST] = { token: signed.token, id: signed.id };
 writeState(s);
 const probeKey = await accountCall(signed.token, 'POST', `/account/worlds/${s.worldId}/keys`, { scope: 'read', name: 'Parlor walk S450' });

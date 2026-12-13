@@ -1,9 +1,9 @@
 # The walks
 
-Browser tests ("walks") that drive the parlor against the live OnlyWorlds server, using test accounts the OnlyWorlds team keeps (named `crew-walk-…`; their logins live in a file outside this repository, named by `CREW_WALK_ACCOUNTS`, and are never printed). Without those accounts you cannot run them; `npm test` is the check. The notes below are for the team.
+Browser tests ("walks") that drive the parlor against the live OnlyWorlds server, using test accounts the OnlyWorlds team keeps (named `crew-walk-…`; each one's sign-in name, password and PIN come from outside this repository as `CREW_WALK_<X>_LOGIN`, `CREW_WALK_<X>_PASSWORD` and `CREW_WALK_<X>_PIN`, X the account's letter in upper case, and are never printed; a walk missing one stops and names it). Without those accounts you cannot run them; `npm test` is the check. The notes below are for the team.
 
 ```bash
-export CREW_WALK_ACCOUNTS=<the accounts file>
+export CREW_WALK_B_LOGIN=… CREW_WALK_B_PASSWORD=… CREW_WALK_B_PIN=…   # and the same for C and D
 export WALK_STATE=<a file outside the repo>
 node walk/seed.mjs crew-walk-b     # the test world, its charter, fresh invite links (deletes nothing)
 node walk/serve.mjs dist 30338     # the built app under its own _headers

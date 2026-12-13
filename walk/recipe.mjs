@@ -9,7 +9,7 @@
 //   EXPECT_OLD=1 is the control on a build that reads a line's words from description: it must fail.
 import { OwV2Client } from '@onlyworlds/sdk';
 import { chromium, firefox } from 'playwright';
-import { account, readState, writeState, accountCall, API } from './accounts.mjs';
+import { account, credentials, readState, writeState, accountCall, API } from './accounts.mjs';
 import { newSitting } from '../src/parlor/shapes.ts';
 
 const MEMBER = 'crew-walk-a';
@@ -31,7 +31,7 @@ writeState(s);
 
 // The member writes by the recipe, with its own write key.
 const a = account(MEMBER);
-const signed = await new OwV2Client({ baseUrl: API }).signInWithPassword({ email: a.email, password: a.password, tokenName: 'Parlor walk S450' });
+const signed = await new OwV2Client({ baseUrl: API }).signInWithPassword({ ...credentials(a), tokenName: 'Parlor walk S450' });
 s.tokens[MEMBER] = { token: signed.token, id: signed.id };
 writeState(s);
 const wkey = await accountCall(signed.token, 'POST', `/account/worlds/${s.worldId}/keys`, { scope: 'write', name: 'Parlor walk S450' });

@@ -3,7 +3,7 @@
 // charter, and mints one person invite link (contributor, one day).
 //   WALK_STATE=<scratch file> node walk/seed.mjs [label ...]   (labels to sign in; c always)
 import { OwV2Client } from '@onlyworlds/sdk';
-import { account, readState, writeState, accountCall, API } from './accounts.mjs';
+import { account, credentials, readState, writeState, accountCall, API } from './accounts.mjs';
 
 const WORLD = 'Parlor ground (crew test)';
 const s = readState();
@@ -11,7 +11,7 @@ const s = readState();
 async function signIn(label) {
   if (s.tokens[label]) return s.tokens[label].token;
   const a = account(label);
-  const signed = await new OwV2Client({ baseUrl: API }).signInWithPassword({ email: a.email, password: a.password, tokenName: 'Parlor walk S450' });
+  const signed = await new OwV2Client({ baseUrl: API }).signInWithPassword({ ...credentials(a), tokenName: 'Parlor walk S450' });
   s.tokens[label] = { token: signed.token, id: signed.id };
   writeState(s);
   console.log(`signed in ${label} (token …${signed.last4})`);

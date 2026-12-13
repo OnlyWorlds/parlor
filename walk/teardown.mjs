@@ -3,7 +3,7 @@
 // beside the parlor's own names): never another row on these accounts.
 //   WALK_STATE=<scratch file> node walk/teardown.mjs
 import { OwV2Client } from '@onlyworlds/sdk';
-import { account, readState, writeState, accountCall, API } from './accounts.mjs';
+import { account, credentials, readState, writeState, accountCall, API } from './accounts.mjs';
 
 const s = readState();
 const ours = name => /^Parlor (walk S450|in )/.test(name ?? '');
@@ -67,7 +67,7 @@ if (s.hostKey) {
 // crew-walk-d's were made in closed browsers, so it signs in once more to list them.
 if (!s.tokens['crew-walk-d']) {
   const d = account('crew-walk-d');
-  const signed = await new OwV2Client({ baseUrl: API }).signInWithPassword({ email: d.email, password: d.password, tokenName: 'Parlor walk S450' });
+  const signed = await new OwV2Client({ baseUrl: API }).signInWithPassword({ ...credentials(d), tokenName: 'Parlor walk S450' });
   s.tokens['crew-walk-d'] = { token: signed.token, id: signed.id };
   writeState(s);
 }

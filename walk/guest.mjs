@@ -7,7 +7,7 @@
 // already: the host lowers it to a guest for the read and puts its role back.
 //   WALK_STATE=<scratch file> node --experimental-strip-types walk/guest.mjs
 import { OwV2Client } from '@onlyworlds/sdk';
-import { account, readState, writeState, accountCall, API } from './accounts.mjs';
+import { account, credentials, readState, writeState, accountCall, API } from './accounts.mjs';
 import { newSitting, newLine, newSpec, newVote, newBoardEntry } from '../src/parlor/shapes.ts';
 
 const GUEST = 'crew-walk-a';
@@ -43,7 +43,7 @@ for (const [k, v] of Object.entries(made)) {
 // (the owner's own route, PATCH .../members/{id}), and puts its role back after, read back.
 // Its read key is the parlor's own way in for a guest.
 const g = account(GUEST);
-const signed = await new OwV2Client({ baseUrl: API }).signInWithPassword({ email: g.email, password: g.password, tokenName: 'Parlor walk S450' });
+const signed = await new OwV2Client({ baseUrl: API }).signInWithPassword({ ...credentials(g), tokenName: 'Parlor walk S450' });
 s.tokens[GUEST] = { token: signed.token, id: signed.id };
 writeState(s);
 const key = await accountCall(signed.token, 'POST', `/account/worlds/${s.worldId}/keys`, { scope: 'read', name: 'Parlor walk S450' });

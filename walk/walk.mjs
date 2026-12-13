@@ -48,7 +48,7 @@ async function signInByForm(page, label) {
   // On parlor.onlyworlds.com Sign in with OnlyWorlds shows too, and the form sits behind its own button.
   const byPassword = page.getByRole('button', { name: 'Sign in with a password' });
   await (await byPassword.isVisible() ? byPassword : page.getByRole('button', { name: /^Sign in/ })).click();
-  await page.fill('#login', a.email);
+  await page.fill('#login', a.login);
   await page.fill('#password', a.password);
   await page.locator('form button[type=submit]').click();
 }

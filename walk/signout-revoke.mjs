@@ -4,10 +4,10 @@
 // ended, and the token is still live (then ended here). EXPECT_OLD=1 runs against a build from before:
 // the token stays live after Sign out, and the walk fails, as the control must.
 // The token's id is read from keel's own answer to this walk's sign-in; teardown ends that id only.
-//   PARLOR_URL=http://localhost:30338/ CREW_WALK_ACCOUNTS=... node walk/signout-revoke.mjs [chromium|firefox] [account]
+//   PARLOR_URL=http://localhost:30338/ CREW_WALK_<X>_*=… node walk/signout-revoke.mjs [chromium|firefox] [account]
 import { chromium, firefox } from 'playwright';
 import { OwV2Client } from '@onlyworlds/sdk';
-import { account, API } from './accounts.mjs';
+import { account, credentials, API } from './accounts.mjs';
 
 const engine = process.argv[2] === 'firefox' ? firefox : chromium;
 const name = process.argv[2] === 'firefox' ? 'firefox' : 'chromium';
@@ -44,7 +44,7 @@ if (block) await page.route(/\/api\/v2\/account\/tokens\/[^/]+$/, r => (r.reques
 try {
   await page.goto(URL_);
   if (!(await page.locator('#login').isVisible().catch(() => false))) await page.getByRole('button', { name: 'Sign in', exact: true }).first().click();
-  await page.fill('#login', who.email);
+  await page.fill('#login', who.login);
   await page.fill('#password', who.password);
   await page.locator('form').getByRole('button', { name: 'Sign in', exact: true }).click();
   await page.getByRole('heading', { name: 'Your worlds' }).waitFor({ timeout: 30_000 });
@@ -94,7 +94,7 @@ try {
     let bearer = minted?.token && (await status(minted.token)) === 200 ? minted.token : null;
     let spare = null;
     if (!bearer) {
-      spare = await new OwV2Client({ baseUrl: API }).signInWithPassword({ email: who.email, password: who.password, tokenName: 'walk teardown' });
+      spare = await new OwV2Client({ baseUrl: API }).signInWithPassword({ ...credentials(who), tokenName: 'walk teardown' });
       bearer = spare.token;
     }
     const res = await fetch(`${API}/account/worlds/${encodeURIComponent(k.worldId)}/keys/${encodeURIComponent(k.id)}`, { method: 'DELETE', headers: { Authorization: `Bearer ${bearer}` } });

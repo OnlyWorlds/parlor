@@ -4,17 +4,17 @@
 // nothing typed into the parlor. Real keel throughout. With DIST set, https://parlor.onlyworlds.com is
 // served from that build (under its _headers and _redirects) so a build is read against real keel
 // before it flies; without it, the live host. The token the parlor kept is revoked by its own id (only
-// that one), then must answer 401; the walk's own token last. Credentials from CREW_WALK_ACCOUNTS,
-// never printed.
-//   CREW_WALK_ACCOUNTS=<file> [DIST=dist] node walk/live-signin-ow.mjs <out-prefix> [chromium|firefox] [crew-walk-b]
+// that one), then must answer 401; the walk's own token last. Credentials from CREW_WALK_<X>_LOGIN,
+// _PASSWORD and _PIN (walk/accounts.mjs), never printed.
+//   CREW_WALK_<X>_*=… [DIST=dist] node walk/live-signin-ow.mjs <out-prefix> [chromium|firefox] [crew-walk-b]
 import { chromium, firefox } from '@playwright/test';
 import { OwV2Client } from '@onlyworlds/sdk';
-import { account, API } from './accounts.mjs';
+import { account, credentials, API } from './accounts.mjs';
 import { hostFor } from './host.mjs';
 
 const [, , out = 'live-signin-ow', engineName = 'chromium', label = 'crew-walk-b'] = process.argv;
 const PARLOR = 'https://parlor.onlyworlds.com';
-const { email, password } = account(label);
+const who = account(label);
 const b = await (engineName === 'firefox' ? firefox : chromium).launch();
 const ctx = await b.newContext({ viewport: { width: 1280, height: 860 } });
 if (process.env.DIST) {
@@ -44,7 +44,7 @@ const step = s => report.steps.push(s);
 
 // 0. The walk's own token, minted and recorded, to read the account's token ids before the press: the
 // one revoked after is the one id that was not there before.
-const walkToken = await new OwV2Client({ baseUrl: API, client: 'parlor' }).signInWithPassword({ email, password, tokenName: 'Parlor walk S474' });
+const walkToken = await new OwV2Client({ baseUrl: API, client: 'parlor' }).signInWithPassword({ ...credentials(who), tokenName: 'Parlor walk S474' });
 const walkAuth = { Authorization: `Bearer ${walkToken.token}` };
 const tokenIds = async () => ((await (await fetch(`${API}/account/tokens`, { headers: walkAuth })).json()).data ?? []);
 const listed = await tokenIds();
@@ -90,8 +90,8 @@ process.on('unhandledRejection', abort);
 
 // 1. Signed in on onlyworlds.com, by its own form.
 await p.goto('https://www.onlyworlds.com/accounts/login/');
-await p.fill('input[name="login"]', email);
-await p.fill('input[name="password"]', password);
+await p.fill('input[name="login"]', who.login);
+await p.fill('input[name="password"]', who.password);
 await Promise.all([p.waitForURL(u => !u.pathname.startsWith('/accounts/login'), { timeout: 30000 }), p.locator('form button[type="submit"]').first().click()]);
 step(`site signed in: ${new URL(p.url()).pathname}`);
 

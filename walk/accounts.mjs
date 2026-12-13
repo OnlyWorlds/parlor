@@ -1,18 +1,26 @@
-// The crew's test accounts, from the file CREW_WALK_ACCOUNTS names (outside this
-// repository), read for a walk and never printed.
+// The test accounts, from the environment: CREW_WALK_<X>_LOGIN (the account's name),
+// CREW_WALK_<X>_PASSWORD and CREW_WALK_<X>_PIN (absent for an account without one), X the account's
+// letter in upper case, set from outside this repository, read for a walk and never printed.
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 
-const FILE = process.env.CREW_WALK_ACCOUNTS;
-
 export function account(label) {
-  if (!FILE) throw new Error('set CREW_WALK_ACCOUNTS to the crew\'s accounts file (outside the repo)');
-  const lines = readFileSync(FILE, 'utf8').split(/\r?\n/);
-  const row = lines.find(l => l.startsWith(`${label} `) && l.includes('@'));
-  const pinRow = lines.find(l => l.startsWith(`${label} PIN `));
-  if (!row) throw new Error(`no account ${label}`);
-  const [, email, password] = row.trim().split(/\s+/);
-  const pin = pinRow ? pinRow.trim().split(/\s+/)[2] : '';
-  return { label, email, password, pin: /^\d+$/.test(pin) ? pin : '' };
+  const m = /^crew-walk-([a-d])$/.exec(label);
+  if (!m) throw new Error(`no test account ${label}`);
+  const X = m[1].toUpperCase();
+  const env = (k) => process.env[`CREW_WALK_${X}_${k}`] ?? '';
+  for (const k of ['LOGIN', 'PASSWORD']) {
+    if (!env(k)) {
+      console.error(`set CREW_WALK_${X}_${k}: the team's walk-accounts runner sets it, from outside the repository`);
+      process.exit(2);
+    }
+  }
+  const pin = env('PIN');
+  return { label, login: env('LOGIN'), password: env('PASSWORD'), pin: /^\d+$/.test(pin) ? pin : '' };
+}
+
+/** The sign-in keel takes: a login holding an @ as the email, any other (the account's name) as the username. */
+export function credentials(a) {
+  return { ...(a.login.includes('@') ? { email: a.login } : { username: a.login }), password: a.password };
 }
 
 /** The walk's own state: tokens and ids it minted, so teardown revokes only those. */
