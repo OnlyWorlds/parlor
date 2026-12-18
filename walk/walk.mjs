@@ -190,12 +190,16 @@ try {
     check('phone: no sideways scroll', !wide);
   }
   check('host: the member\'s seat shows by name without a reload', await until(() => host.locator('[data-part="crew"] .row', { hasText: 'Walker' }).first().isVisible(), 40000));
-  const lineText = `Hello from the ${engineName} walk, ${new Date().toISOString().slice(11, 19)}`;
-  await m.fill('textarea[aria-label="Write a line"]', lineText);
+  // The line is sent with a bold word and read as a person sees it: the room draws a line's Markdown.
+  const lineAt = new Date().toISOString().slice(11, 19);
+  const lineSent = `Hello from the **${engineName}** walk, ${lineAt}`;
+  const lineText = `Hello from the ${engineName} walk, ${lineAt}`;
+  await m.fill('textarea[aria-label="Write a line"]', lineSent);
   await m.keyboard.press('Enter');
   check('member: their line shows at once', await until(() => m.getByText(lineText).isVisible(), 5000));
   check('host: the member\'s line arrives by the feed', await until(() => host.getByText(lineText).isVisible(), 8000));
   const hostLine = host.locator('.line', { hasText: lineText });
+  check('host: the line\'s Markdown is drawn, its bold word bold', await until(async () => (await hostLine.locator('.txt strong').first().innerText().catch(() => '')) === engineName, 5000));
   check('host: the line carries the member\'s name, not an AI mark', await until(async () => (await hostLine.locator('.who').innerText()).startsWith('Walker') && !(await hostLine.getAttribute('class')).includes('ai')));
   await shot(m, 'member-line');
 
@@ -203,7 +207,7 @@ try {
   // script (the SDK's default client, the pair and the mark) shows in the room, saying so.
   {
     let mine = null;
-    for await (const e of api.listAll('narrative')) if (words(e) === lineText) mine = e;
+    for await (const e of api.listAll('narrative')) if (words(e) === lineSent) mine = e;
     check('door: the member\'s line reads back changed_client parlor', mine?.changed_client === 'parlor', String(mine?.changed_client));
     let sittingId = null;
     for await (const e of api.listAll('event')) if ((e.supertype ?? '').toLowerCase() === 'sitting' && e.x_room_of && (!sittingId || e.created_at > sittingId.at)) sittingId = { id: e.id, at: e.created_at };
@@ -505,7 +509,7 @@ try {
     const sup = (el, w) => (el.supertype ?? '').trim().toLowerCase() === w;
     const sittings = (await all('event')).filter(e => sup(e, 'sitting') && e.x_room_of).sort((a, b) => (a.created_at ?? '').localeCompare(b.created_at ?? ''));
     const sitting = sittings[sittings.length - 1];
-    const line = (await all('narrative')).find(e => words(e) === lineText);
+    const line = (await all('narrative')).find(e => words(e) === lineSent);
     const spec = (await all('construct')).find(e => e.name === specTitle);
     const rels = await all('relation');
     const heart = rels.find(e => sup(e, 'heart') && e.x_room_of && (e.constructs ?? []).includes(spec?.id));

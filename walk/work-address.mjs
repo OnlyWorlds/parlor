@@ -93,7 +93,7 @@ async function walk(engine, tag) {
   const roomOpen = () => page.locator('.top[data-room-role]').waitFor({ timeout: 15000 });
   const fresh = async url => { await page.goto('about:blank'); await page.goto(url); await roomOpen(); };
   const workTab = () => page.locator('.wtabs [data-tab="work"]');
-  const here = () => page.locator('[data-here]');
+  const here = () => page.locator('.witem[data-here]');
   const replyBar = () => page.locator('[data-part="reply-bar"]');
   const composer = () => page.locator('textarea[aria-label="Write a line"]');
   const composerFocused = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label') === 'Write a line');
@@ -113,7 +113,7 @@ async function walk(engine, tag) {
   await fresh(at(LAST));
   await replyBar().waitFor({ state: 'visible', timeout: 8000 }).catch(() => {});
   check(tag, (await workTab().getAttribute('aria-selected')) === 'true', 'the room opens on the Work tab');
-  check(tag, (await here().count()) === 1 && (await here().getAttribute('data-work')) === LAST, 'that work item\'s card is the one marked');
+  check(tag, (await here().count()) === 1 && (await here().getAttribute('data-work')) === LAST, `that work item's card is the one marked (${await here().count()} marked)`);
   if (!phone) check(tag, (await here().count()) === 1 && await inView(here()), 'its card is in view, though it is last in a long list');
   check(tag, await replyBar().isVisible() && (await replyBar().textContent()).includes(`Answering: ${LAST_TITLE}`), `its Answer is open: the reply bar names it (${(await replyBar().textContent().catch(() => '')) || 'none'})`);
   check(tag, await composerFocused(), 'the composer has the focus');
@@ -217,7 +217,7 @@ async function walk(engine, tag) {
   keel.me = { role: 'guest', scope: 'read', membership: 'm-1', character: ME, kind: 'person' };
   await fresh(at(LAST));
   await page.locator('[data-part="work-read-only"]').waitFor({ state: 'attached', timeout: 8000 }).catch(() => {});
-  check(tag, (await page.locator('[data-here] [data-part="work-read-only"]').textContent().catch(() => '')) === READ_ONLY, 'read only: the card says this seat can read it and cannot answer it');
+  check(tag, (await page.locator('.witem[data-here] [data-part="work-read-only"]').textContent().catch(() => '')) === READ_ONLY, 'read only: the card says this seat can read it and cannot answer it');
   check(tag, (await page.locator('textarea[aria-label="Write a line"]').count()) === 0 && !(await replyBar().isVisible()), 'and no composer opens');
   check(tag, await page.evaluate(() => document.activeElement?.hasAttribute('data-here') ?? false), 'the card has the focus');
   if (phone) check(tag, await paneOn('Panel'), 'on a phone, the card\'s pane shows');

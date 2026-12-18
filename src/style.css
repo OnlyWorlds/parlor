@@ -33,6 +33,14 @@ button.chip{cursor:pointer}
 .line .who{font-weight:600;font-size:14px}
 .line .t{color:var(--muted);font-size:12px}
 .line .txt{margin-top:1px;white-space:pre-wrap;overflow-wrap:anywhere}
+.md>*{margin:0}.md>*+*{margin-top:6px}
+.md h3,.md h4,.md h5,.md h6{font-size:1em;font-weight:600}.md h3{font-size:1.08em}
+.md ul,.md ol{padding-left:20px}.md blockquote{border-left:2px solid var(--line);padding-left:10px;color:var(--muted)}
+.md code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.92em}
+.md pre{overflow-x:auto;white-space:pre}.md hr{border:0;border-top:1px solid var(--line)}
+.md .atlas-md-table{overflow-x:auto;max-width:100%}.md table{border-collapse:collapse;font-size:.92em}
+.md th,.md td{border:1px solid var(--line);padding:3px 7px;text-align:left;vertical-align:top;overflow-wrap:normal}
+.md a{color:var(--accent)}
 .line.ai .who{color:var(--ai)}
 .line.hidden .txt{color:var(--muted);text-decoration:line-through}
 .line .act{font-size:12px;border:0;background:transparent;color:var(--accent);cursor:pointer;padding:0}

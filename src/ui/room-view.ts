@@ -21,6 +21,7 @@ import { session } from '../parlor/session';
 import { elsewhereView } from './doors';
 import { WAYMARK_SETTLED, focusWaymark, markSet, waymarkFocusIn, waymarkPlan, waymarkSlot, waymarkOpenIn } from './waymark';
 import { afterPress } from './press';
+import { markdown } from './md';
 import { OwNetworkError, fieldLabel, fileKindOf, isOpenWork, type OwWorldFileRow } from '@onlyworlds/sdk';
 import { ACCEPT as FILES_ACCEPT, MAX_PICKS, adderOf, pickRefusal, progressWords, sizeWords, type Pending } from '../parlor/files';
 
@@ -965,7 +966,7 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
     workTab = 'work';
     if (mq.matches) { cardId = null; phoneTab('work'); }
     draw();
-    const card = workList.querySelector<HTMLElement>('[data-here]');
+    const card = workList.querySelector<HTMLElement>('.witem[data-here]');
     card?.scrollIntoView({ block: 'nearest' });
     card?.focus({ preventScroll: true });
   }
@@ -1058,7 +1059,7 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
   }
   /** After the arrival's draw: the composer takes focus (on a phone, its pane shows), or the card or the line does. */
   function settle(how: WorkArrival): void {
-    const card = workList.querySelector<HTMLElement>('[data-here]');
+    const card = workList.querySelector<HTMLElement>('.witem[data-here]');
     if (mq.matches) phoneTab(how === 'answer' ? 'room' : 'work');
     if (how === 'answer') text.focus();
     card?.scrollIntoView({ block: 'nearest' });
@@ -1287,7 +1288,7 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
           hiddenMine ? h('span', { class: 't' }, 'Hidden by the host: only you and the hosts see it') : null,
           replyBtn(l, name),
           room.isHost ? h('button', { class: 'act', type: 'button', 'data-focus': `hide:${l.id}`, onclick: () => hide(l.id, !hidden) }, hidden ? 'Unhide' : 'Hide this line') : null),
-        l.text ? h('div', { class: 'txt' }, l.text) : null,
+        l.text ? markdown(l.text, 'txt') : null,
         onParts.length ? h('div', { class: 'on', 'data-part': 'line-on' }, h('span', { class: 't' }, 'answering'), onParts) : null,
         fileBlock(l.id, l.by)));
   }
@@ -1518,7 +1519,7 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
     const start = storyStart(l.text);
     const story = r.state === 'completed'
       ? [h('div', null, fold('The report as written'))]
-      : [h('div', { class: 'txt', 'data-part': 'report-story' }, start.cut ? start.text : l.text), start.cut ? h('div', null, fold('Show all')) : null];
+      : [markdown(start.cut ? start.text : l.text, 'txt', { 'data-part': 'report-story' }), start.cut ? h('div', null, fold('Show all')) : null];
     return h('div', { class: `line report${ai ? ' ai' : ''}${hidden || hiddenMine ? ' hidden' : ''}`, 'data-report': r.state },
       seatBody(name, ai, false, 26),
       h('div', null,
@@ -1540,7 +1541,7 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
           // Not on a proposed report: a keeper's step 2 over a proposal would read as settling it, and nothing rules that.
           room.isKeeper && r.state === 'handed in' && !hidden && !r.proposed ? h('button', { class: 'act', type: 'button', 'data-act': 'complete', 'data-focus': `complete:${l.id}`, onclick: () => openComplete(l, r) }, 'Complete this report') : null),
         r.title ? h('div', { class: 'report-title' }, r.title) : null,
-        r.description.trim() ? h('div', { class: 'txt', 'data-part': 'report-description' }, r.description) : null,
+        r.description.trim() ? markdown(r.description, 'txt', { 'data-part': 'report-description' }) : null,
         r.proposed ? h('p', { class: 'sys', 'data-part': 'report-proposed-line' }, 'Proposed and not yet reviewed: this report, and any change it names, is not part of the world until a keeper accepts it.') : null,
         r.state === 'handed in' && !r.proposed ? h('p', { class: 'sys' }, 'Not completed yet: a host reads it next.') : null,
         r.state === 'completed'
@@ -1605,7 +1606,7 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
         h('div', { class: 'ttl-words' }, h('h2', { tabindex: '-1' }, r.title || 'Report'),
           h('div', { class: 'kind' }, [name, hhmm(l.at), r.state === 'completed' ? 'the report as written' : `Report · ${r.state === 'other' ? (r.word || 'report') : r.state}`].filter(Boolean).join(' · '))),
         foldBtn('top')),
-      h('div', { class: 'txt repcard-story', 'data-part': 'report-open-story', tabindex: '0', 'aria-label': 'The whole report' }, l.text),
+      markdown(l.text, 'txt repcard-story', { 'data-part': 'report-open-story', tabindex: '0', 'aria-label': 'The whole report' }),
       h('div', { class: 'repcard-foot' }, foldBtn('bottom')));
     reportCard.hidden = false;
     refocus(reportCard, focused);
