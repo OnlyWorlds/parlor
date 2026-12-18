@@ -12,6 +12,37 @@
 import { escapeHtmlText, markdownToHtml } from '@onlyworlds/sdk';
 
 /**
+ * Whether a drawn text holds more than its first words, and with `fold` the rest taken out of it. The first words are
+ * its first block (a heading or a rule brings the block under it), and of a paragraph its first line. The cut is made in what is
+ * drawn, between blocks or at a paragraph's own line break, so a list, a table, a code block or a bold phrase is never
+ * cut in half and never shows its marks.
+ */
+export function firstWords(drawn: HTMLElement, fold: boolean): boolean {
+  let block = drawn.firstElementChild;
+  while (block && /^H[1-6R]$/.test(block.tagName) && block.nextElementSibling) block = block.nextElementSibling;
+  if (!block) return false;
+  let more = false;
+  const dropAfter = (n: Node): void => {
+    if (!n.nextSibling) return;
+    more = true;
+    if (fold) while (n.nextSibling) n.nextSibling.remove();
+  };
+  if (block.tagName === 'P') {
+    for (const n of block.childNodes) {
+      const at = n.nodeType === Node.TEXT_NODE ? (n.nodeValue ?? '').indexOf('\n') : -1;
+      if (at < 0 && n.nodeName !== 'BR') continue;
+      more = true;
+      if (!fold) break;
+      dropAfter(n);
+      if (at < 0) n.remove(); else n.nodeValue = (n.nodeValue ?? '').slice(0, at);
+      break;
+    }
+  }
+  dropAfter(block);
+  return more;
+}
+
+/**
  * The text drawn into a fresh div with the classes `md` and `cls`, and `attrs`. With `focus`, each link the text draws
  * carries `data-focus` = `md:<focus>:<address>#<its count among links to that address>`, so the room's rebuild puts a
  * focus on it back, never on another link that took its place.

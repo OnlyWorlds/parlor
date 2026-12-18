@@ -9,7 +9,7 @@
 import { PHASES, KINDS, BOARD_COLOURS, OWNER, storyStart, saidIn, consequenceLine, maySetDone, answeredWord, readLines, WORK_STATE_WORD, workStateKey, workStateLine, workOffers, isWorkItemPair, isReport, lineName, type Switches, type Kind, type BoardColour, type Line, type ReportPart, type KeeperPart, type AnchorLink, type DesignPart, type El, designLink } from '../parlor/shapes';
 import { roomSeat, seatRoom, thread, threadsByRoot, heldWork, workLineOf, shownWorkLine, designFolds, bySize, firstLine, seatsByKey, isHiddenPart, hiddenAnswerNote, type Crew, type CrewSeat, type Threaded, type WorkLine } from '../parlor/crew';
 import { kindWord, type CardGroup, type CardModel } from '../parlor/element-card';
-import { closeMovesFocus, escapeClosesCard, focusAfterRedraw, foldStays, linkNote, linkPresses, markLines, moreQuestions, questionHref, questionWords, GROUP_TRIMMED, MARK_WORDS, QUESTIONS_SHOWN, SHOW_ALL, SHOW_LESS } from './card-rules';
+import { closeMovesFocus, escapeClosesCard, focusAfterRedraw, foldStays, linkNote, linkPresses, markLines, moreQuestions, questionHref, questionWords, GROUP_TRIMMED, MARK_WORDS, QUESTIONS_SHOWN, SHOW_ALL, SHOW_LESS, cardWords } from './card-rules';
 import { newestNote } from '../parlor/team';
 import { seatBody, kindBody, chatBody, tabIcon, chevron, linkGraph, kindGroup, fitPicture } from './bodies';
 import { isAfter } from '../parlor/when';
@@ -21,7 +21,7 @@ import { session } from '../parlor/session';
 import { elsewhereView } from './doors';
 import { WAYMARK_SETTLED, elementView, focusWaymark, markSet, waymarkFocusIn, waymarkPlan, waymarkSlot, waymarkOpenIn } from './waymark';
 import { afterPress } from './press';
-import { markdown } from './md';
+import { firstWords, markdown } from './md';
 import { OwNetworkError, fieldLabel, fileKindOf, isOpenWork, type OwWorldFileRow } from '@onlyworlds/sdk';
 import { ACCEPT as FILES_ACCEPT, MAX_PICKS, adderOf, pickRefusal, progressWords, sizeWords, type Pending } from '../parlor/files';
 
@@ -1332,7 +1332,8 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
     const whole = cardRules;
     const presses = (id: string): boolean => linkPresses(id, x => room.cardable(x));
     const links = model.groups.flatMap(g => g.links.map(l => ({ g, l, presses: presses(l.id) })));
-    const key = JSON.stringify([model, [...cardFields], cardMore, whole, links.map(x => x.presses)]);
+    const text = cardWords(el);
+    const key = JSON.stringify([model, text, [...cardFields], cardMore, whole, links.map(x => x.presses)]);
     if (key === cardKey) return;
     // An open fan-out of the card's mark holds the rebuild; it runs once the fan-out settles (WAYMARK_SETTLED).
     if (cardDoor && cardDoor.held()) return;
@@ -1350,6 +1351,9 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
     const marks = markLines(model.marks);
     const q = model.questions;
     const said = questionWords(q);
+    // The words drawn as Markdown, folded to the first of them; the house rules are read whole.
+    const words = text ? markdown(text, `card-text${whole ? ' whole' : ''}`, { 'data-part': 'card-text' }, `card:${model.id}`) : null;
+    const wordsMore = !!words && !whole && firstWords(words, !cardMore);
     const more = moreQuestions(q.items.length);
     const nb = (x: { g: CardGroup; l: CardGroup['links'][number]; presses: boolean }) => {
       const note = linkNote(x.l.marks);
@@ -1363,12 +1367,9 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
         h('div', { class: 'ttl-words' }, h('h2', { tabindex: '-1', 'data-focus': 'card:h' }, h('bdi', null, model.title)),
           h('div', { class: 'kind' }, h('span', { class: `kind-word k-${kindGroup(model.type)}` }, model.kind), model.state ? [' · ', h('bdi', null, model.state)] : null))),
       marks.length ? h('div', { class: 'card-marks', 'data-part': 'card-marks' }, marks.map(m => h('p', null, m))) : null,
-      whole
-        ? (model.lead ? h('p', { class: 'card-text whole', 'data-part': 'card-text' }, model.rest ? `${model.lead}\n${model.rest}` : model.lead) : null)
-        : [model.lead ? h('p', { class: 'card-text', 'data-part': 'card-text' }, model.lead) : null,
-          model.rest && cardMore ? h('p', { class: 'card-text', 'data-part': 'card-more' }, model.rest) : null,
-          model.rest ? h('button', { class: 'act card-fold', type: 'button', 'aria-expanded': String(cardMore), 'data-focus': 'card:fold', onclick: () => { cardMore = !cardMore; draw(); } },
-            cardMore ? SHOW_LESS : SHOW_ALL) : null],
+      words,
+      wordsMore ? h('button', { class: 'act card-fold', type: 'button', 'aria-expanded': String(cardMore), 'data-focus': 'card:fold', onclick: () => { cardMore = !cardMore; draw(); } },
+        cardMore ? SHOW_LESS : SHOW_ALL) : null,
       links.length && !many ? linkGraph(model.type, links.map(x => ({
         key: `${x.g.key}:${x.l.id}`, id: x.l.id, type: x.l.type, name: x.l.title, label: pictureLabel(x.g), full: x.g.label,
         incoming: x.g.dir === 'in', note: linkNote(x.l.marks), presses: x.presses,

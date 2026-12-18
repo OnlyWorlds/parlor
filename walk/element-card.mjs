@@ -157,10 +157,10 @@ async function walk(engine, tag) {
     if (phone) check(tag, await card.isVisible() && await card.evaluate(el => { const r = el.getBoundingClientRect(); return r.height > 0 && r.bottom <= innerHeight + 1; }), 'on a phone, the card shows over the panel');
     check(tag, (await focusKey()) === `change-name:${ADA}`, `the opener keeps the focus (${await focusKey()})`);
     const fold = card.locator('[data-focus="card:fold"]');
-    check(tag, (await card.locator('[data-part="card-text"]').textContent().catch(() => '')) === 'Ada keeps the harbour light.' && (await card.locator('[data-part="card-more"]').count()) === 0
+    check(tag, (await card.locator('[data-part="card-text"]').textContent().catch(() => '')) === 'Ada keeps the harbour light.'
       && (await fold.textContent().catch(() => '')) === 'Show all', 'its first line shows, the rest folded under Show all');
     await press(fold);
-    check(tag, (await card.locator('[data-part="card-more"]').textContent().catch(() => '')).startsWith('She came from the north') && (await fold.textContent()) === 'Show less' && (await fold.getAttribute('aria-expanded')) === 'true',
+    check(tag, (await card.locator('[data-part="card-text"]').textContent().catch(() => '')).startsWith('Ada keeps the harbour light.\nShe came from the north') && (await fold.textContent()) === 'Show less' && (await fold.getAttribute('aria-expanded')) === 'true',
       'Show all opens the rest and says Show less');
     await shot('1-ada');
 
@@ -371,6 +371,13 @@ async function walk(engine, tag) {
     await changes();
     await openFromChanges(PIER);
     check(tag, /^haven/i.test((await card.locator('.kind').textContent().catch(() => '')) ?? ''), 'the room\'s own card says the world\'s word for the type too');
+    const drawn = () => card.locator('[data-part="card-text"]').evaluate(d => ({ text: d.textContent, tags: [...d.querySelectorAll('*')].map(n => n.tagName).join(' ') })).catch(() => null);
+    const folded = await drawn();
+    check(tag, folded?.text === 'The pierWhere boats wait. Kept by Ada.' && folded.tags === 'H3 P STRONG', `the room's own card draws its words, folded after the paragraph under the heading (${JSON.stringify(folded)})`);
+    await press(card.locator('[data-focus="card:fold"]'));
+    const unfolded = await drawn();
+    check(tag, unfolded?.tags === 'H3 P STRONG UL LI LI' && !unfolded.text.includes('- '), `and Show all draws the rest (${JSON.stringify(unfolded)})`);
+    await press(card.locator('[data-focus="card:fold"]'));
     const inCard = await words(await openView(page, `card:${PIER}`, phone));
     await shot('5-view-in-card');
     check(tag, inCard.includes('The long pier') && /AF/.test(inCard), `its mark's View opens over it ("${inCard.slice(0, 80)}")`);

@@ -149,6 +149,12 @@ export function linkNote(m: CardMarks): string {
 export const GROUP_TRIMMED = 'some may be left out for you';
 
 export const SHOW_ALL = 'Show all';
+
+/** The words a card draws, as written: the description, else the story, the two the card's model reads its first line from. */
+export function cardWords(el: { description?: unknown; story?: unknown }): string {
+  const text = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
+  return text(el.description) || text(el.story);
+}
 export const SHOW_LESS = 'Show less';
 
 /** How many questions the card lists before it points at the Work tab. */
