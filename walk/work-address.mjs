@@ -219,12 +219,12 @@ async function walk(engine, tag) {
   await page.locator('[data-part="work-read-only"]').waitFor({ state: 'attached', timeout: 8000 }).catch(() => {});
   check(tag, (await page.locator('.witem[data-here] [data-part="work-read-only"]').textContent().catch(() => '')) === READ_ONLY, 'read only: the card says this seat can read it and cannot answer it');
   check(tag, (await page.locator('textarea[aria-label="Write a line"]').count()) === 0 && !(await replyBar().isVisible()), 'and no composer opens');
-  check(tag, await page.evaluate(() => document.activeElement?.hasAttribute('data-here') ?? false), 'the card has the focus');
+  check(tag, await page.evaluate(() => document.activeElement?.matches('.witem[data-here]') ?? false), 'the card has the focus');
   if (phone) check(tag, await paneOn('Panel'), 'on a phone, the card\'s pane shows');
   else check(tag, await inView(here()), 'the card is in view');
   keel.els = world([{ id: item(98), type: 'Relation', name: 'Arrived while reading', supertype: 'Work item', subtype: 'open', x_room_of: WORLD, created_by: 'owner', created_at: '2026-11-19T09:31:00Z', change_seq: 98 }]);
   await page.locator(`[data-work="${item(98)}"]`).waitFor({ state: 'attached', timeout: 10000 }).catch(() => {});
-  check(tag, (await page.locator(`[data-work="${item(98)}"]`).count()) === 1 && await page.evaluate(() => document.activeElement?.hasAttribute('data-here') ?? false), 'a feed tick rebuilds the Work list and the card keeps the focus');
+  check(tag, (await page.locator(`[data-work="${item(98)}"]`).count()) === 1 && await page.evaluate(() => document.activeElement?.matches('.witem[data-here]') ?? false), 'a feed tick rebuilds the Work list and the card keeps the focus');
   keel.els = world();
   keel.me ={ role: 'contributor', scope: 'write', membership: 'm-1', character: ME, kind: 'person' };
 

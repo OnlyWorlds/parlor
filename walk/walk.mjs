@@ -192,8 +192,10 @@ try {
   check('host: the member\'s seat shows by name without a reload', await until(() => host.locator('[data-part="crew"] .row', { hasText: 'Walker' }).first().isVisible(), 40000));
   // The line is sent with a bold word and read as a person sees it: the room draws a line's Markdown.
   const lineAt = new Date().toISOString().slice(11, 19);
-  const lineSent = `Hello from the **${engineName}** walk, ${lineAt}`;
-  const lineText = `Hello from the ${engineName} walk, ${lineAt}`;
+  // A link with no words to an element's address reads as the address, never as nothing.
+  const bareAddress = 'ow://object/01a1d4ef-0000-7000-8000-0000000000aa';
+  const lineSent = `Hello from the **${engineName}** walk, ${lineAt}, [see the site](https://www.onlyworlds.com/) [](${bareAddress})`;
+  const lineText = `Hello from the ${engineName} walk, ${lineAt}, see the site ${bareAddress}`;
   await m.fill('textarea[aria-label="Write a line"]', lineSent);
   await m.keyboard.press('Enter');
   check('member: their line shows at once', await until(() => m.getByText(lineText).isVisible(), 5000));
@@ -202,6 +204,14 @@ try {
   check('host: the line\'s Markdown is drawn, its bold word bold', await until(async () => (await hostLine.locator('.txt strong').first().innerText().catch(() => '')) === engineName, 5000));
   check('host: the line carries the member\'s name, not an AI mark', await until(async () => (await hostLine.locator('.who').innerText()).startsWith('Walker') && !(await hostLine.getAttribute('class')).includes('ai')));
   await shot(m, 'member-line');
+  // A link in a line keeps the focus when the room is drawn again: the member's next line redraws the host's list.
+  await hostLine.locator('.txt a').first().focus();
+  const line2 = `A second line, ${lineAt}`;
+  await m.fill('textarea[aria-label="Write a line"]', line2);
+  await m.keyboard.press('Enter');
+  await until(() => host.getByText(line2).isVisible(), 8000);
+  check('host: a focused link in a line keeps the focus when the next line arrives', await host.evaluate(() => (document.activeElement?.getAttribute('data-focus') ?? '').startsWith('md:line:')),
+    await host.evaluate(() => document.activeElement?.outerHTML.slice(0, 120) ?? ''));
 
   // Which door: the parlor names itself on writes, and a room line written by a plain
   // script (the SDK's default client, the pair and the mark) shows in the room, saying so.

@@ -237,7 +237,7 @@ async function walk(engine, tag) {
     await settle(300);
     check(tag, (await page.locator('.wtabs [data-tab="work"]').getAttribute('aria-selected')) === 'true' && (await page.locator('.witem[data-here]').getAttribute('data-work').catch(() => null)) === Q1,
       'a press on it opens the Work tab with that item\'s card marked');
-    check(tag, await page.evaluate(() => document.activeElement?.hasAttribute('data-here') ?? false), 'the work item\'s card has the focus');
+    check(tag, await page.evaluate(() => document.activeElement?.matches('.witem[data-here]') ?? false), 'the work item\'s card has the focus');
     check(tag, (await page.evaluate(() => location.hash)) === `#/w/${WORLD}/work/${Q1}`, 'its address is in the bar');
     if (phone) check(tag, !(await cardOpen()), 'on a phone the element\'s card gives way to it');
 

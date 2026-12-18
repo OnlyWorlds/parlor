@@ -1288,7 +1288,7 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
           hiddenMine ? h('span', { class: 't' }, 'Hidden by the host: only you and the hosts see it') : null,
           replyBtn(l, name),
           room.isHost ? h('button', { class: 'act', type: 'button', 'data-focus': `hide:${l.id}`, onclick: () => hide(l.id, !hidden) }, hidden ? 'Unhide' : 'Hide this line') : null),
-        l.text ? markdown(l.text, 'txt') : null,
+        l.text ? markdown(l.text, 'txt', {}, `line:${l.id}`) : null,
         onParts.length ? h('div', { class: 'on', 'data-part': 'line-on' }, h('span', { class: 't' }, 'answering'), onParts) : null,
         fileBlock(l.id, l.by)));
   }
@@ -1519,7 +1519,7 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
     const start = storyStart(l.text);
     const story = r.state === 'completed'
       ? [h('div', null, fold('The report as written'))]
-      : [markdown(start.cut ? start.text : l.text, 'txt', { 'data-part': 'report-story' }), start.cut ? h('div', null, fold('Show all')) : null];
+      : [markdown(start.cut ? start.text : l.text, 'txt', { 'data-part': 'report-story' }, `story:${l.id}`), start.cut ? h('div', null, fold('Show all')) : null];
     return h('div', { class: `line report${ai ? ' ai' : ''}${hidden || hiddenMine ? ' hidden' : ''}`, 'data-report': r.state },
       seatBody(name, ai, false, 26),
       h('div', null,
@@ -1541,7 +1541,7 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
           // Not on a proposed report: a keeper's step 2 over a proposal would read as settling it, and nothing rules that.
           room.isKeeper && r.state === 'handed in' && !hidden && !r.proposed ? h('button', { class: 'act', type: 'button', 'data-act': 'complete', 'data-focus': `complete:${l.id}`, onclick: () => openComplete(l, r) }, 'Complete this report') : null),
         r.title ? h('div', { class: 'report-title' }, r.title) : null,
-        r.description.trim() ? markdown(r.description, 'txt', { 'data-part': 'report-description' }) : null,
+        r.description.trim() ? markdown(r.description, 'txt', { 'data-part': 'report-description' }, `said:${l.id}`) : null,
         r.proposed ? h('p', { class: 'sys', 'data-part': 'report-proposed-line' }, 'Proposed and not yet reviewed: this report, and any change it names, is not part of the world until a keeper accepts it.') : null,
         r.state === 'handed in' && !r.proposed ? h('p', { class: 'sys' }, 'Not completed yet: a host reads it next.') : null,
         r.state === 'completed'
@@ -1606,7 +1606,7 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
         h('div', { class: 'ttl-words' }, h('h2', { tabindex: '-1' }, r.title || 'Report'),
           h('div', { class: 'kind' }, [name, hhmm(l.at), r.state === 'completed' ? 'the report as written' : `Report · ${r.state === 'other' ? (r.word || 'report') : r.state}`].filter(Boolean).join(' · '))),
         foldBtn('top')),
-      markdown(l.text, 'txt repcard-story', { 'data-part': 'report-open-story', tabindex: '0', 'aria-label': 'The whole report' }),
+      markdown(l.text, 'txt repcard-story', { 'data-part': 'report-open-story', tabindex: '0', 'aria-label': 'The whole report' }, `open:${l.id}`),
       h('div', { class: 'repcard-foot' }, foldBtn('bottom')));
     reportCard.hidden = false;
     refocus(reportCard, focused);
