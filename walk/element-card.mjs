@@ -408,6 +408,17 @@ async function walk(engine, tag) {
     check(tag, /Hidden one Hidden from others/.test(hidWords), `and a hidden one says so ("${hidWords.slice(0, 80)}")`);
     await closeView();
 
+    // 11g. A line whose marks nest thousands deep: past what the renderer draws, it shows as typed and the room stands.
+    const DEEP = 8000;
+    const deep = { id: id('e0000000', 2), type: 'Narrative', name: 'Deep', supertype: 'Message', story: `${'!['.repeat(DEEP)}x${'](https://a.b)'.repeat(DEEP)}`, x_room_of: WORLD, narrator: ME, created_by: 'm-1', created_at: at(21) };
+    const plainLine = { id: id('e0000000', 3), type: 'Narrative', name: 'After', supertype: 'Message', story: 'A line **after** it.', x_room_of: WORLD, narrator: ME, created_by: 'm-1', created_at: at(22) };
+    setWorld([...world({ pier: true }), deep, plainLine]);
+    await fresh();
+    await toRoom();
+    await settle(400);
+    const talk = await page.evaluate(([a, b]) => ({ deep: document.querySelector(`[data-line="${a}"] .txt`)?.textContent.length ?? 0, after: document.querySelector(`[data-line="${b}"] .txt strong`)?.textContent ?? '' }), [deep.id, plainLine.id]);
+    check(tag, talk.deep > 0 && talk.after === 'after', `a line nested ${DEEP} deep takes no other line with it (${JSON.stringify(talk)})`);
+
     // 11f. A World that could not be read: View still stands, the date its number.
     keel.world = null;
     await fresh();

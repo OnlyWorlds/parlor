@@ -43,17 +43,30 @@ export function firstWords(drawn: HTMLElement, fold: boolean): boolean {
 }
 
 /**
+ * The package's HTML for a text, or the text as typed where the package cannot draw it (marks nested thousands deep
+ * exhaust its stack): one line must never take the whole room's drawing with it.
+ */
+function htmlOf(text: string): string {
+  try {
+    return markdownToHtml(text, {
+      breaks: true,
+      // Words: the package draws them as text. None: the address, so the link never vanishes.
+      owLink: (address, labelHtml) => (labelHtml.trim() ? null : escapeHtmlText(address)),
+    });
+  } catch (err) {
+    console.warn('[parlor:md] a text shown as typed', err);
+    return `<p>${escapeHtmlText(text)}</p>`;
+  }
+}
+
+/**
  * The text drawn into a fresh div with the classes `md` and `cls`, and `attrs`. With `focus`, each link the text draws
  * carries `data-focus` = `md:<focus>:<address>#<its count among links to that address>`, so the room's rebuild puts a
  * focus on it back, never on another link that took its place.
  */
 export function markdown(text: string, cls: string, attrs: Record<string, string> = {}, focus?: string): HTMLElement {
   const t = document.createElement('template');
-  t.innerHTML = markdownToHtml(text, {
-    breaks: true,
-    // Words: the package draws them as text. None: the address, so the link never vanishes.
-    owLink: (address, labelHtml) => (labelHtml.trim() ? null : escapeHtmlText(address)),
-  });
+  t.innerHTML = htmlOf(text);
   const seen = new Map<string, number>();
   for (const a of t.content.querySelectorAll('a')) {
     const href = a.getAttribute('href') ?? '';
