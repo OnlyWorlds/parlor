@@ -1039,15 +1039,16 @@ export class Room {
     });
   }
 
-  /** End the workshop: each switch of the newest sitting that is on, turned off (the same write as a switch press). */
+  /**
+   * End the workshop: every switch of the newest sitting that is on, turned off in one write, so it is never half ended
+   * and a line sent right after the press waits for one answer, not three.
+   */
   endWorkshop(): Promise<void> {
     return this.serial(async () => {
       const s = this.newestSitting();
       if (!s) return;
-      for (const which of ['hearts', 'specs', 'voting'] as const) {
-        const now = this.newestSitting();
-        if (now?.id === s.id && now[which]) this.landed(await this.client.patch('event', s.id, switchPatch(which, false)));
-      }
+      const on = (['hearts', 'specs', 'voting'] as const).filter(which => s[which]);
+      if (on.length) this.landed(await this.client.patch('event', s.id, Object.assign({}, ...on.map(which => switchPatch(which, false)))));
     });
   }
 

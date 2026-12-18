@@ -168,12 +168,12 @@ describe('a seat\'s room and a reply', () => {
 });
 
 describe('End the workshop', () => {
-  it('turns each switch that is on off, by the switch\'s own write, and leaves the phase', async () => {
+  it('turns every switch that is on off in one write, and leaves the phase', async () => {
     const r = room({ charter: true, sitting: { subtype: 'Vote', x_hearts_on: true, x_specs_shown: true, x_voting_open: true } });
     expect(r.workshopRuns).toBe(true);
     await r.endWorkshop();
     await settle();
-    expect(calls.map(c => c.body)).toEqual([{ x_parlor_hearts_on: false }, { x_parlor_specs_shown: false }, { x_parlor_voting_open: false }]);
+    expect(calls.map(c => c.body)).toEqual([{ x_parlor_hearts_on: false, x_parlor_specs_shown: false, x_parlor_voting_open: false }]);
     expect(r.workshopRuns).toBe(false);
   });
 
