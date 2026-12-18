@@ -961,6 +961,19 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
       if (to && to.getClientRects().length) { to.focus({ preventScroll: true }); return; }
     }
   }
+  /**
+   * An open card narrows the lines in a wide window, so they wrap again as it opens and closes: a room read at its end
+   * stays there, and the name the card was opened from stays in view.
+   */
+  function linesMoved(): void {
+    if (stickToEnd) lines.scrollTop = lines.scrollHeight;
+    if (!cardOpener) return;
+    for (const el of lines.querySelectorAll<HTMLElement>('[data-focus]')) {
+      if (el.getAttribute('data-focus') !== cardOpener) continue;
+      el.scrollIntoView({ block: 'nearest' });
+      return;
+    }
+  }
   /** Step to a neighbour in the open card: the card shows it, its words folded, and focus goes to its name. */
   function stepCard(id: string): void {
     cardId = id;
@@ -1039,8 +1052,10 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
     drawTop();
     drawReportMode();
     drawComplete();
+    const cardWas = !elCard.hidden;
     drawRoom();
     drawCard();
+    if (cardWas === elCard.hidden) linesMoved();
     drawHost();
     drawCrew();
     drawWork();

@@ -437,6 +437,20 @@ async function walk(engine, tag) {
     await press(keeperName);
     check(tag, await headingIs('Ada'), 'a press on a name in a line opens its card');
     await shot('11h-line');
+    if (!phone) {
+      // A wide window: the talk makes way for the card, and takes its room back as it closes.
+      const size = page.viewportSize();
+      await page.setViewportSize({ width: 1440, height: 900 });
+      const wide = await page.evaluate(sel => {
+        const c = document.querySelector('aside[data-part="element-card"]').getBoundingClientRect();
+        const r = document.createRange();
+        r.selectNodeContents(document.querySelector(sel));
+        return { right: Math.round(Math.max(...[...r.getClientRects()].map(x => x.right))), card: Math.round(c.left) };
+      }, `[data-line="${NAMER}"] .txt`);
+      check(tag, wide.right <= wide.card, `in a wide window the card covers none of the line it was opened from (${JSON.stringify(wide)})`);
+      await shot('11h-wide');
+      await page.setViewportSize(size);
+    }
     await page.keyboard.press('Escape');
     await settle(150);
     check(tag, !(await cardOpen()) && (await focusKey()) === `md:line:${NAMER}:${ADA}#0`, `Escape closes it, the focus back on the name (${await focusKey()})`);

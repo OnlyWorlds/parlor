@@ -256,6 +256,8 @@ select:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .car{display:inline-block;width:11px;height:11px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 /* An element's card, over the room's right side */
 .elcard{position:absolute;right:16px;top:70px;width:min(366px,calc(100% - 32px));max-height:calc(100% - 90px);overflow:auto;background:#0d1116;border:1px solid var(--line);border-radius:12px;box-shadow:0 14px 40px #000a;padding:12px 14px;z-index:3}
+/* Where the room is wide enough the talk makes way for an open card, so the line it was opened from stays readable. */
+@media (min-width:1360px){.room-col:has(>.elcard:not([hidden])) .lines{padding-right:382px}}
 .elcard .ttl{display:flex;gap:9px;align-items:center;flex-wrap:nowrap;padding-right:30px}
 .elcard .ttl-words{min-width:0;flex:1}
 .elcard h2{margin:0;font-size:15px;font-weight:650;overflow-wrap:anywhere}
