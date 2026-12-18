@@ -26,8 +26,9 @@ export function markdown(text: string, cls: string, attrs: Record<string, string
   const seen = new Map<string, number>();
   for (const a of t.content.querySelectorAll('a')) {
     const href = a.getAttribute('href') ?? '';
-    // A link says on hover where it goes, whatever its words claim.
+    // A link says on hover where it goes, whatever its words claim; one with no words says its address.
     a.setAttribute('title', href);
+    if (!a.textContent?.trim()) a.textContent = href;
     if (focus !== undefined) {
       const n = seen.get(href) ?? 0;
       seen.set(href, n + 1);
