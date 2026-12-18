@@ -192,10 +192,12 @@ try {
   check('host: the member\'s seat shows by name without a reload', await until(() => host.locator('[data-part="crew"] .row', { hasText: 'Walker' }).first().isVisible(), 40000));
   // The line is sent with a bold word and read as a person sees it: the room draws a line's Markdown.
   const lineAt = new Date().toISOString().slice(11, 19);
-  // A link with no words to an element's address reads as the address, never as nothing.
+  // A link with no words reads as its address, never as nothing: an element's address, and a web address (the SDK's
+  // rule since 4.264.0).
   const bareAddress = 'ow://object/01a1d4ef-0000-7000-8000-0000000000aa';
-  const lineSent = `Hello from the **${engineName}** walk, ${lineAt}, [see the site](https://www.onlyworlds.com/) [](${bareAddress})`;
-  const lineText = `Hello from the ${engineName} walk, ${lineAt}, see the site ${bareAddress}`;
+  const bareWeb = 'https://www.onlyworlds.com/rope';
+  const lineSent = `Hello from the **${engineName}** walk, ${lineAt}, [see the site](https://www.onlyworlds.com/) [](${bareAddress}) [](${bareWeb})`;
+  const lineText = `Hello from the ${engineName} walk, ${lineAt}, see the site ${bareAddress} ${bareWeb}`;
   await m.fill('textarea[aria-label="Write a line"]', lineSent);
   await m.keyboard.press('Enter');
   check('member: their line shows at once', await until(() => m.getByText(lineText).isVisible(), 5000));
