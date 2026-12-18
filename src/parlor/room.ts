@@ -221,9 +221,16 @@ export class Room {
     return canWrite(this.role) && this.me.scope === 'write';
   }
 
-  members(): Map<string, { id: string; name: string }> {
-    return readMemberCharacters(this.els.values());
+  /**
+   * Each seat's Member Character, read from the whole world once per change of the feed: every line of the room asks
+   * for its writer's name, and a read of the world per line froze a room of 570 lines for two seconds at each change.
+   */
+  members(): ReadonlyMap<string, { id: string; name: string }> {
+    const at = this.feed.version;
+    if (this.membersRead?.at !== at) this.membersRead = { at, map: readMemberCharacters(this.els.values()) };
+    return this.membersRead.map;
   }
+  private membersRead: { at: number; map: ReadonlyMap<string, { id: string; name: string }> } | null = null;
 
   /** My Character for `narrator` and `actor`: the roster's, else the one I made here, else none. */
   myCharacter(): string | null {

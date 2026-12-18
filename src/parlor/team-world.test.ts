@@ -167,6 +167,23 @@ describe('a seat\'s room and a reply', () => {
   });
 });
 
+describe('the writers\' names', () => {
+  it('are read from the world once per change, however many lines ask, and again at the next change', () => {
+    const r = room({ charter: true });
+    const member = (id: string, name: string, by: string) => ({ id, type: 'character', supertype: 'Member', name, x_room_of: WORLD, created_by: by, created_at: '2026-11-18T10:00:00Z' }) as El;
+    let reads = 0;
+    const values = r.feed.els.values.bind(r.feed.els);
+    r.feed.els.values = () => { reads++; return values(); };
+    r.feed.applyLocal(member('c-9', 'Nine', 'm-9'));
+    reads = 0;
+    for (let i = 0; i < 500; i++) r.name('m-9');
+    expect(reads).toBe(1);
+    expect(r.members().get('m-9')?.name).toBe('Nine');
+    r.feed.applyLocal(member('c-10', 'Ten', 'm-10'));
+    expect(r.members().get('m-10')?.name).toBe('Ten');
+  });
+});
+
 describe('End the workshop', () => {
   it('turns every switch that is on off in one write, and leaves the phase', async () => {
     const r = room({ charter: true, sitting: { subtype: 'Vote', x_hearts_on: true, x_specs_shown: true, x_voting_open: true } });
