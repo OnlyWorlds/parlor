@@ -1,11 +1,12 @@
 // An element's card, played: the room's card on a built parlor with real presses and keys. Playwright serves
 // https://parlor.onlyworlds.com from a build directory under its own _headers and _redirects, and plays these doors of the
-// OnlyWorlds server, and only these: GET /account/worlds, GET /me, GET /changes (the walk from zero, and the head); every
-// other door answers 404 (the roster, the hidden list and the world's files: the room reads without them). The page starts
+// OnlyWorlds server, and only these: GET /account/worlds, GET /me, GET /world, GET /changes (the walk from zero, and the
+// head); every other door answers 404 (the roster, the hidden list and the world's files: the room reads without them). The page starts
 // signed in with a world key, as after a reload. What it cannot see: real keel (a live walk).
 //   npm run build && node walk/element-card.mjs [chromium|firefox] [phone]        DIST=<dir> for a control
 import { chromium, firefox, devices } from '@playwright/test';
 import { hostFor } from './host.mjs';
+import { openView, viewCensus } from './view-checks.mjs';
 
 const DIST = process.env.DIST ?? 'dist';
 // SHOTS=<dir> keeps a picture of the card at a few steps, for a person's look.
@@ -24,6 +25,7 @@ const WIDE = id('c0000000', 6), GONE1 = id('c0000000', 7), GONE2 = id('c0000000'
 // A marked charter (so the room is a team world, with Rules), an Object in design, and a line that answers it: its chip
 // in the room's lines opens a card from the room's own pane.
 const LAW = id('d0000000', 1), LAMP = id('b0000000', 1), LINE = id('e0000000', 1);
+const CAL = id('b0000000', 2), PIER = id('a0000000', 3);
 const HOME = id('a0000000', 1), PROP = id('a0000000', 2);
 const Q1 = id('1a1a1a1a', 1), Q2 = id('1a1a1a1a', 2);
 const LONG_NAME = 'Wilhelmina Theodora Lanternkeeper of the Northern Harbour';
@@ -43,6 +45,14 @@ const { serve } = hostFor(DIST);
 const at = n => `2026-11-19T08:${String(n).padStart(2, '0')}:00Z`;
 
 /** The world as served: Ada and her neighbours, a stub, a long name and a wide one, one open work item about her, two to delete. */
+const CALENDAR = { version: 1, grain: 'day', bundles: { year: { steps: 360 } }, eras: [{ name: 'After Founding', abbrev: 'AF', start: 0 }] };
+/** The World's own row: its calendar, and its own word for a Location. */
+const WORLD_ROW = { id: WORLD, name: 'The Reach', x_calendar: CAL, x_names: { version: 1, types: { location: { one: 'Haven', many: 'Havens' } } } };
+/** For View: a Location whose fields hold a date, a text in Markdown with an element's address in it, and links. */
+const pier = keeper => ({
+  id: PIER, type: 'Location', name: 'The long pier', subtype: 'in design', founding_date: 400, parent_location: HOME, founders: keeper ? [ADA, HID] : [ADA],
+  description: `# The pier\n\nWhere **boats** wait. Kept by [Ada](ow://${WORLD}/character/${ADA}).\n\n- One berth\n- Two berths`, created_at: at(18), updated_at: at(35),
+});
 function world(o = {}) {
   const els = [
     { id: ME, type: 'Character', name: 'Wren', created_by: 'm-1', created_at: at(1), updated_at: at(1) },
@@ -54,6 +64,8 @@ function world(o = {}) {
     { id: WIDE, type: 'Character', name: WIDE_NAME, created_at: at(12), updated_at: at(12) },
     { id: LAW, type: 'Law', name: 'House rules', supertype: 'Charter', x_charter_of: WORLD, description: 'Be kind.\nWrite plainly.', created_at: at(15), updated_at: at(15) },
     { id: LAMP, type: 'Object', name: 'Harbour lamp', subtype: 'in design', created_at: at(16), updated_at: at(16) },
+    ...(o.pier ? [pier(o.keeper), { id: CAL, type: 'Construct', name: 'The reckoning', supertype: 'calendar', atlas_calendar: CALENDAR, created_at: at(19), updated_at: at(19) },
+      { id: Q2, type: 'Relation', name: 'Mend the pier', supertype: 'Work item', subtype: 'open', x_room_of: WORLD, locations: [PIER], created_by: 'owner', created_at: at(20) }] : []),
     { id: LINE, type: 'Narrative', name: 'On the lamp', supertype: 'Message', story: 'The lamp needs a new wick.', x_room_of: WORLD, objects: [LAMP], narrator: ME, created_by: 'm-1', created_at: at(17) },
     ...(o.gone1 ? [] : [{ id: GONE1, type: 'Character', name: 'Soon gone', created_at: at(13), updated_at: at(13) }]),
     ...(o.gone2 ? [] : [{ id: GONE2, type: 'Character', name: 'Gone too', created_at: at(14), updated_at: at(14) }]),
@@ -66,7 +78,7 @@ function world(o = {}) {
 
 async function walk(engine, tag) {
   const browser = await engine.launch();
-  const desc = phone ? (tag.startsWith('chromium') ? devices['Pixel 7'] : { viewport: { width: 390, height: 844 } }) : { viewport: VIEW ? { width: VIEW[0], height: VIEW[1] } : { width: 1280, height: 860 } };
+  const desc = phone ? (tag.startsWith('chromium') ? devices['Pixel 7'] : { viewport: { width: 390, height: 844 }, hasTouch: true }) : { viewport: VIEW ? { width: VIEW[0], height: VIEW[1] } : { width: 1280, height: 860 } };
   const ctx = await browser.newContext(desc);
   const page = await ctx.newPage();
   const errors = [];
@@ -92,6 +104,7 @@ async function walk(engine, tag) {
     if (m === 'OPTIONS') return json(204, {});
     if (u.pathname === '/api/v2/account/worlds') return json(200, { data: [{ id: WORLD, name: 'The Reach', role: 'collaborator', member_role: keel.me.role }] });
     if (u.pathname === '/api/v2/me/') return json(200, keel.me);
+    if (u.pathname === '/api/v2/world/') return keel.world ? json(200, keel.world) : json(404, { error: { code: 'not_found' } });
     if (u.pathname === '/api/v2/changes/') {
       const head = keel.log.length;
       if (u.searchParams.get('head') === 'true') return json(200, { head, cursor: head, epoch: null });
@@ -313,6 +326,88 @@ async function walk(engine, tag) {
     await settle(150);
     await shot('3-hidden');
     check(tag, await headingIs('Hidden one') && (await card.locator('[data-part="card-marks"]').textContent().catch(() => '')) === HIDDEN, 'and opens it: its card, marked hidden from others');
+
+    // 11. View on every element's mark: a member's room first, its World read (a calendar, its own word for a Location).
+    const seen = new Set();
+    const census = where => viewCensus({ page, tag, check, where, phone, seen });
+    const tab = async t => { await toPanel(); await press(page.locator(`.wtabs [data-tab="${t}"]`)); await settle(200); };
+    const closeView = async () => { await page.keyboard.press('Escape'); await settle(200); };
+    const words = async c => (c ? (await c.innerText()).replace(/\s+/g, ' ') : '(no View)');
+    keel.world = WORLD_ROW;
+    keel.me = { role: 'contributor', scope: 'write', membership: 'm-1', character: ME, kind: 'person' };
+    setWorld(world({ pier: true }));
+    await fresh();
+    await changes();
+    const pierWords = await words(await openView(page, `change:${PIER}`, phone));
+    await shot('4-view');
+    check(tag, /^haven\b/i.test(pierWords) && pierWords.includes('The long pier') && /2 AF|AF 2|year 2/i.test(pierWords) && !/\b400\b/.test(pierWords),
+      `View shows the fields, the type in the world's word and the date in its calendar ("${pierWords.slice(0, 260)}")`);
+    check(tag, !pierWords.includes('ow://') && !pierWords.includes('**') && !pierWords.includes('not shown here'), 'its description is drawn, the address in it a name');
+
+    // 11b. A feed tick while the card is open: the panel waits, and is drawn again once it closes, the focus on the mark.
+    setWorld([...world({ pier: true }), { id: id('a0000000', 9), type: 'Location', name: 'A new cove', created_at: at(50), updated_at: at(50) }]);
+    await settle(3500);
+    const open = () => page.evaluate(() => [...document.querySelectorAll('.ow-waymark__card')].filter(c => !c.hidden && c.getClientRects().length).length);
+    check(tag, (await open()) === 1 && (await page.locator('[data-change]', { hasText: 'A new cove' }).count()) === 0, 'a feed tick leaves the open card, the panel under it as it was');
+    await closeView();
+    await page.locator('[data-change]', { hasText: 'A new cove' }).waitFor({ timeout: 5000 }).catch(() => {});
+    check(tag, (await page.locator('[data-change]', { hasText: 'A new cove' }).count()) === 1 && await page.evaluate(k => document.activeElement?.closest('.parlor-waymark')?.getAttribute('data-mark') === k, `change:${PIER}`),
+      'and closing it brings the change in, the focus on the same mark');
+
+    // 11c. A link in the card moves it, in place; the room's own card stays shut.
+    const moved = await openView(page, `change:${PIER}`, phone);
+    const link = moved?.locator('button.ow-waymark__card-link', { hasText: 'Ada' }).first();
+    if (link) await (phone ? link.tap({ timeout: 5000 }) : link.click({ timeout: 5000 })).catch(() => {});
+    await settle(200);
+    check(tag, !!moved && (await moved.locator('.ow-waymark__card-name bdi').first().textContent().catch(() => '')) === 'Ada' && !(await cardOpen()), 'a link in it moves the card to that element, and opens no other');
+    await closeView();
+    await census('Changes, a member');
+    await tab('work');
+    await census('Work');
+    await tab('designs');
+    await census('Designs');
+
+    // 11d. The room's own card: its mark's View, over it, closed alone.
+    await changes();
+    await openFromChanges(PIER);
+    check(tag, /^haven/i.test((await card.locator('.kind').textContent().catch(() => '')) ?? ''), 'the room\'s own card says the world\'s word for the type too');
+    const inCard = await words(await openView(page, `card:${PIER}`, phone));
+    await shot('5-view-in-card');
+    check(tag, inCard.includes('The long pier') && /AF/.test(inCard), `its mark's View opens over it ("${inCard.slice(0, 80)}")`);
+    await closeView();
+    check(tag, await headingIs('The long pier') && (await open()) === 0, 'Escape closes View alone, the room\'s card still open');
+    seen.delete(`card:${PIER}`);
+    await census('the room\'s own card');
+    await press(card.locator('[data-focus="card:x"]'));
+
+    // 11e. A keeper: a hidden and a proposed element say so on their own View; a link to one is counted, never named.
+    keel.me = { role: 'owner', scope: 'write', membership: null, character: ME, kind: 'person' };
+    setWorld(world({ pier: true, keeper: true }));
+    await fresh();
+    await changes();
+    const kept = await words(await openView(page, `change:${PIER}`, phone));
+    check(tag, /\b1 not shown here\b/.test(kept) && !kept.includes('Hidden one'), `a link to a hidden element is counted, never named ("${kept.slice(-120)}")`);
+    await closeView();
+    seen.clear();
+    const all = await census('Changes, a keeper');
+    check(tag, (all.said.get(`change:${PROP}`) ?? []).includes(PROPOSED) && !(all.said.get(`change:${ADA}`) ?? []).length, 'a proposed element says so under its name');
+    check(tag, all.none.length === 1 && all.none[0] === 'world' || (phone && !all.none.length), `only the world's own mark has no View (${all.none.join(' ') || 'none'})`);
+
+    // Changes lists no hidden element: its own card, from a neighbour's, has the mark.
+    await openFromChanges(HOME);
+    await press(card.locator(`[data-focus="card:g:in:birthplace:${HID}"] text.nb-name`));
+    await settle(150);
+    const hidWords = await words(await openView(page, `card:${HID}`, phone));
+    check(tag, /Hidden one Hidden from others/.test(hidWords), `and a hidden one says so ("${hidWords.slice(0, 80)}")`);
+    await closeView();
+
+    // 11f. A World that could not be read: View still stands, the date its number.
+    keel.world = null;
+    await fresh();
+    await changes();
+    const bare = await words(await openView(page, `change:${PIER}`, phone));
+    check(tag, /^Location/i.test(bare) && /\b400\b/.test(bare), `with no World read, View stands with the type's own word and the date's number ("${bare.slice(0, 80)}")`);
+    await closeView();
 
   } catch (e) {
     // An aborted walk leaves a picture of where it stopped (with SHOTS), and never its browser.

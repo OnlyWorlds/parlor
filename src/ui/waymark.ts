@@ -1,7 +1,8 @@
 /**
  * The OnlyWorlds mark beside a name (the SDK's Waymark): a slot of its own after the world's name in
  * the top bar, after each element in What changed, and after each element a work item is about. The
- * mark opens the fan-out: the element's page on onlyworlds.com, the tools that open it, Copy link.
+ * mark opens the fan-out: View first, which folds the element's card out in the fan-out's place, then the element's
+ * page on onlyworlds.com, the tools that open it, Copy link.
  *
  * Who sees it: everyone in a parlor is signed in with their own OnlyWorlds account and is a member of
  * the world (an invite is how they came in), so every reader is a member, and keel's `/w/<world>` and
@@ -17,7 +18,9 @@
  * landed (the same slot Lantern and the OnlyWorlds Dashboard use).
  */
 
-import { mountWaymark } from '@onlyworlds/sdk/waymark';
+import { handsOnAsProposed, type OwElement } from '@onlyworlds/sdk';
+import { mountWaymark, type OwWaymarkView } from '@onlyworlds/sdk/waymark';
+import { waymarkCard } from '@onlyworlds/sdk/waymark-card';
 
 export interface WaymarkSlot {
   readonly el: HTMLElement;
@@ -25,8 +28,55 @@ export interface WaymarkSlot {
 }
 
 export interface WaymarkPlan {
-  world: { id: string; name: string };
+  world: { id: string; name: string; x_names?: unknown };
   element: { id: string; type: string; name: string; [k: string]: unknown } | null;
+  /** What the View row opens; absent on the world's own mark. */
+  view?: OwWaymarkView;
+}
+
+/** What View's card reads of the room, each asked at the press, so it draws the newest read. */
+export interface ElementViewRoom {
+  /** The World as served, or null while it is not read: its names, its unit and its calendar word the card. */
+  readonly worldBody: object | null;
+  /** The room's copy of the world, by id. */
+  readonly els: ReadonlyMap<string, object>;
+  /** What a keeper has hidden, whether or not the row itself says so. */
+  readonly hidden: ReadonlySet<string>;
+  /** The world has been read whole: before it, the card would count links as "not shown here" that were only not read yet. */
+  readonly feed: { readonly walked: boolean };
+  /** Whether this seat has a card for an element. */
+  cardable(id: string): boolean;
+}
+
+/**
+ * The elements View's card may name while it shows `shown`: that element, whatever it is (the card says under its name
+ * when it is hidden or proposed), and each one this seat has a card for. A link to a hidden or a proposed element is
+ * left out, so the card counts it in "not shown here": a link has no word to say which it is.
+ */
+export function viewElements(room: ElementViewRoom, shown: string): Map<string, Record<string, unknown>> {
+  const out = new Map<string, Record<string, unknown>>();
+  for (const [id, el] of room.els) {
+    const hidden = (el as { hidden?: unknown }).hidden === true || room.hidden.has(id);
+    if (id === shown) out.set(id, (hidden ? { ...el, hidden: true } : el) as Record<string, unknown>);
+    else if (!hidden && !handsOnAsProposed(el as OwElement) && room.cardable(id)) out.set(id, el as Record<string, unknown>);
+  }
+  return out;
+}
+
+/**
+ * The View row's card (the SDK's `waymarkCard`), one for the room: every field of the element that holds a value, where
+ * the room's own card shows its words and its links.
+ */
+export function elementView(room: ElementViewRoom): OwWaymarkView {
+  let shown = '';
+  const card = waymarkCard({ world: () => room.worldBody, elements: () => viewElements(room, shown) });
+  return {
+    has: id => room.feed.walked && room.els.has(id),
+    show(o) {
+      shown = o.id;
+      return card.show(o);
+    },
+  };
 }
 
 /** The parlor's client name, the same one its reads and writes carry. */
@@ -64,14 +114,15 @@ export function focusWaymark(root: ParentNode, key: string): void {
  * What the mark is given, or null when there is nothing to draw: an element needs its id, its type
  * and a name (an unnamed one is named as the page names it).
  */
-export function waymarkPlan(world: { id: string; name: string }, el: Record<string, unknown> | null, unnamed = '(no name)'): WaymarkPlan | null {
+export function waymarkPlan(world: { id: string; name: string; x_names?: unknown }, el: Record<string, unknown> | null, unnamed = '(no name)', view?: OwWaymarkView): WaymarkPlan | null {
   if (!world.id) return null;
-  if (!el) return { world: { id: world.id, name: world.name }, element: null };
+  // The world's own type words, when it has them, word the fan-out's type as the card does.
+  const w = { id: world.id, name: world.name, ...(world.x_names !== undefined ? { x_names: world.x_names } : {}) };
+  if (!el) return { world: w, element: null };
   const id = el.id, type = el.type;
   if (typeof id !== 'string' || !id || typeof type !== 'string' || !type) return null;
   const name = typeof el.name === 'string' && el.name ? el.name : unnamed;
-  const plan: WaymarkPlan = { world: { id: world.id, name: world.name }, element: { ...el, id, type, name } };
-  return plan;
+  return { world: w, element: { ...el, id, type, name }, ...(view ? { view } : {}) };
 }
 
 /** The marks one panel drew: disposed together when the panel rebuilds, focus carried to the new one. */
@@ -120,6 +171,7 @@ export function waymarkSlot(plan: WaymarkPlan | null, key: string): WaymarkSlot 
       unmount = mountWaymark(slot, {
         world: plan.world,
         element: plan.element,
+        view: plan.view ?? null,
         reader: 'member',
         tool: CLIENT_NAME,
         // Signed in to the parlor says nothing about Atlas or Lantern: no row claims either way.

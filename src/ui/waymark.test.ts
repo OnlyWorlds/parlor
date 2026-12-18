@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TOOLS, openersFor } from '@onlyworlds/sdk';
-import { waymarkPlan } from './waymark';
+import { elementView, viewElements, waymarkPlan } from './waymark';
 
 const world = { id: '0f0f0f0f-0000-4000-8000-00000000a1a1', name: 'Harbour Co' };
 const ID = '66666666-6666-4666-8666-000000000006';
@@ -29,9 +29,57 @@ describe('waymarkPlan', () => {
     expect(waymarkPlan({ id: '', name: 'x' }, null)).toBeNull();
   });
 
+  it("keeps the world's own type words for the fan-out's name line", () => {
+    const x_names = { character: { singular: 'crew', plural: 'crew' } };
+    expect(waymarkPlan({ ...world, x_names }, null)?.world).toEqual({ ...world, x_names });
+    expect(waymarkPlan({ ...world, x_names: undefined }, null)?.world).toEqual(world);
+  });
+
+  it("carries View on an element's mark, never on the world's", () => {
+    const view = { has: () => true, show: () => { throw new Error('not here'); } };
+    expect(waymarkPlan(world, { id: ID, type: 'location', name: 'x' }, 'Untitled', view)?.view).toBe(view);
+    expect(waymarkPlan(world, null, 'Untitled', view)?.view).toBeUndefined();
+  });
+
   it('never carries more of the world than its id and name', () => {
     const p = waymarkPlan({ ...world, extra: 'secret' } as typeof world, null);
     expect(Object.keys(p!.world).sort()).toEqual(['id', 'name']);
+  });
+});
+
+describe('elementView', () => {
+  const id = (n: number) => `77777777-7777-4777-8777-${String(n).padStart(12, '0')}`;
+  const el = (n: number, name: string, more: Record<string, unknown> = {}) => [id(n), { id: id(n), type: 'character', name, ...more }] as const;
+  const PROPOSED = { by: 'm', evidence: 'asked', expires: '2099-12-31' };
+  const room = {
+    worldBody: null,
+    els: new Map<string, object>([
+      el(1, 'Kira'), el(2, 'Oda', { known_of: true }), el(3, 'Masked', { hidden: true }), el(4, 'Unagreed', { x_review_proposed: PROPOSED }),
+      el(5, 'Hidden by the list'), el(6, 'A line of the room'),
+    ]),
+    hidden: new Set([id(5)]),
+    feed: { walked: true },
+    // A keeper has a card for a hidden and a proposed element too; no one has one for a room element.
+    cardable: (x: string) => x !== id(6),
+  };
+  const names = (shown: number) => [...viewElements(room, id(shown)).keys()].map(k => Number(k.slice(-2)));
+
+  it('names what this seat has a card for, never a hidden, a proposed or a room element', () => {
+    expect(names(1)).toEqual([1, 2]);
+  });
+
+  it('holds the marked element itself whatever it is, its hidden mark said where only the list knows it', () => {
+    expect(names(3)).toEqual([1, 2, 3]);
+    expect(names(4)).toEqual([1, 2, 4]);
+    expect(names(6)).toEqual([1, 2, 6]);
+    expect(viewElements(room, id(5)).get(id(5))).toMatchObject({ name: 'Hidden by the list', hidden: true });
+    expect(room.els.get(id(5))).not.toHaveProperty('hidden');
+  });
+
+  it('stands once the world is read whole, and never on what the room does not hold', () => {
+    const view = elementView(room);
+    expect([1, 3, 4, 6, 9].map(n => view.has(id(n)))).toEqual([true, true, true, true, false]);
+    expect(elementView({ ...room, feed: { walked: false } }).has(id(1))).toBe(false);
   });
 });
 

@@ -8,7 +8,7 @@
 
 import { PHASES, KINDS, BOARD_COLOURS, OWNER, storyStart, saidIn, consequenceLine, maySetDone, answeredWord, readLines, WORK_STATE_WORD, workStateKey, workStateLine, workOffers, isWorkItemPair, isReport, lineName, type Switches, type Kind, type BoardColour, type Line, type ReportPart, type KeeperPart, type AnchorLink, type DesignPart, type El, designLink } from '../parlor/shapes';
 import { roomSeat, seatRoom, thread, threadsByRoot, heldWork, workLineOf, shownWorkLine, designFolds, bySize, firstLine, seatsByKey, isHiddenPart, hiddenAnswerNote, type Crew, type CrewSeat, type Threaded, type WorkLine } from '../parlor/crew';
-import type { CardGroup, CardModel } from '../parlor/element-card';
+import { kindWord, type CardGroup, type CardModel } from '../parlor/element-card';
 import { closeMovesFocus, escapeClosesCard, focusAfterRedraw, foldStays, linkNote, linkPresses, markLines, moreQuestions, questionHref, questionWords, GROUP_TRIMMED, MARK_WORDS, QUESTIONS_SHOWN, SHOW_ALL, SHOW_LESS } from './card-rules';
 import { newestNote } from '../parlor/team';
 import { seatBody, kindBody, chatBody, tabIcon, chevron, linkGraph, kindGroup, fitPicture } from './bodies';
@@ -19,7 +19,7 @@ import { releasedHash, releasesAddress, workArrival, WORK_NOT_HERE, WORK_READ_ON
 import { h, clear, notice as pageNotice, hhmm } from './dom';
 import { session } from '../parlor/session';
 import { elsewhereView } from './doors';
-import { WAYMARK_SETTLED, focusWaymark, markSet, waymarkFocusIn, waymarkPlan, waymarkSlot, waymarkOpenIn } from './waymark';
+import { WAYMARK_SETTLED, elementView, focusWaymark, markSet, waymarkFocusIn, waymarkPlan, waymarkSlot, waymarkOpenIn } from './waymark';
 import { afterPress } from './press';
 import { markdown } from './md';
 import { OwNetworkError, fieldLabel, fileKindOf, isOpenWork, type OwWorldFileRow } from '@onlyworlds/sdk';
@@ -728,7 +728,8 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
   const workFound = h('ul', { class: 'found' });
   const workPicked = h('div', { class: 'picked' });
   let picksAbout: { type: string; id: string; name: string }[] = [];
-  const typeWord = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+  /** A type in the world's own word when it has one (an element's supertype first), as the element's card says it. */
+  const typeWord = (t: string, el?: El) => kindWord(room.names, t, el?.supertype);
   function drawPicked(): void {
     clear(workPicked, picksAbout.map(p => h('span', { class: 'chip el' }, `${p.name} · ${typeWord(p.type)} `,
       h('button', { class: 'act', type: 'button', 'aria-label': `Remove ${p.name}`, onclick: () => {
@@ -1301,8 +1302,12 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
   let cardShown: string | null = null;
   /** The card's own door: its mark, which the card owns and disposes, and which holds a redraw while its fan-out is open. */
   let cardDoor: { el: HTMLElement; dispose(): void; held(): boolean } | null = null;
+  /** View, one for every element's mark in the room; an element's mark is planned here and nowhere else. */
+  const view = elementView(room);
+  const elementPlan = (el: object, unnamed: string) =>
+    waymarkPlan({ id: room.world.id, name: room.world.name, x_names: room.names }, el as Record<string, unknown>, unnamed, view);
   function doorOf(el: El, unnamed: string): { el: HTMLElement; dispose(): void; held(): boolean } {
-    const slot = waymarkSlot(waymarkPlan({ id: room.world.id, name: room.world.name }, el as unknown as Record<string, unknown>, unnamed), `card:${el.id}`);
+    const slot = waymarkSlot(elementPlan(el, unnamed), `card:${el.id}`);
     return { el: slot.el, dispose: () => slot.dispose(), held: () => waymarkOpenIn(slot.el) };
   }
   /** The link picture's short label: a field's name out, "from" a field in, "Under it" for the Objects under it. */
@@ -1908,13 +1913,12 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
     // Rebuilt only when what it shows moved, so a feed tick never eats an Answer press or a fold (the gate's S8).
     const key = JSON.stringify([folds.map(f => [f.design.id, f.parts.map(p => p.id)]),
       partsNow.map(p => [p.id, p.title, p.state, p.type, counts.get(p.id) ?? 0, firstLine(p.el), room.hidden.has(p.id) || p.el.hidden === true, room.cardable(p.id)]),
-      room.canWrite, room.isHost, [...openDesigns], replyTo && isDesignReply(replyTo) ? replyTo.id : null]);
+      room.canWrite, room.isHost, [...openDesigns], replyTo && isDesignReply(replyTo) ? replyTo.id : null, room.names]);
     if (key === designKey) return;
     if (designMarks.held()) return;
     designKey = key;
     const focused = designMarks.before();
     const focusedName = focusIn(designList);
-    const world = { id: room.world.id, name: room.world.name };
     const answering = (p: DesignPart) => !!replyTo && isDesignReply(replyTo) && replyTo.id === p.id;
     const answer = (p: DesignPart) => room.canWrite ? h('button', { class: 'btn std ans', type: 'button', 'data-focus': `design-answer:${p.id}`, 'aria-pressed': String(answering(p)), onclick: () => {
       // Pressed again while it is the one answered: the composer is where the answer is written.
@@ -1957,11 +1961,11 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
             name(d, 'n'),
             h('span', { class: size ? 'pc' : 'c', 'data-part': 'part-count' }, size ? `${size} ${size === 1 ? 'part' : 'parts'}` : 'no parts'),
             answers(d), hidWords(d), state(d),
-            designMarks.mark(waymarkPlan(world, d.el as unknown as Record<string, unknown>, 'Untitled'), `design:${d.id}`),
+            designMarks.mark(elementPlan(d.el, 'Untitled'), `design:${d.id}`),
             answer(d)),
           open ? parts.map(p => h('div', { class: `part${hid(p) ? ' hidden' : ''}`, 'data-design': p.id },
             name(p, 'pn'), answers(p), hidWords(p), state(p),
-            designMarks.mark(waymarkPlan(world, p.el as unknown as Record<string, unknown>, 'Untitled'), `design:${p.id}`),
+            designMarks.mark(elementPlan(p.el, 'Untitled'), `design:${p.id}`),
             answer(p))) : null);
       }));
     designMarks.after(focused);
@@ -1996,14 +2000,13 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
       return order.flatMap(g => [...(order.length > 1 ? [h('h3', { class: 'wgroup' }, GROUP[g])] : []), ...rows.filter(r => r.addr === g).map(card)]);
     };
     const key = JSON.stringify([view.map(v => [v.w.id, v.w.title, v.w.text, v.w.state, v.w.proposed, v.w.doubt, v.can, v.hidden, v.who, v.addr, v.by, v.answers, v.els, v.takers, v.mine, v.asker, v.offers, v.reported]),
-      room.canWrite, room.isHost, room.needsName(), workOpen, deleting, addressed, landed]);
+      room.canWrite, room.isHost, room.needsName(), workOpen, deleting, addressed, landed, room.names]);
     if (key === workKey) return;
     // An open fan-out (or its toast) holds the rebuild; the key stays old, so it runs once the fan-out settles.
     if (workMarks.held()) return;
     workKey = key;
     const focused = workMarks.before();
     const focusedName = focusIn(workList);
-    const world = { id: room.world.id, name: room.world.name };
     // The address's item: said not here only once the room's read is whole and the item is not among those served.
     const notHere = !!addressed && landed && !view.some(v => v.w.id === addressed);
     clear(workList,
@@ -2025,12 +2028,12 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
           // An element the room holds reads its first line under the pointer and on focus, and opens its card on a press,
           // where this seat has a card for it.
           x.name !== null && x.opens
-            ? tipped(h('button', { class: 'chip el', type: 'button', 'data-el': x.id, 'data-focus': `work-el:${w.id}:${x.id}`, onclick: () => openCard(x.id) }, `${x.name} · ${typeWord(x.type)}`), room.els.get(x.id))
-            : h('span', { class: 'chip el' }, !x.here ? `In another world · ${typeWord(x.type)}` : x.name === null ? `Missing · ${typeWord(x.type)}` : `${x.name} · ${typeWord(x.type)}`),
+            ? tipped(h('button', { class: 'chip el', type: 'button', 'data-el': x.id, 'data-focus': `work-el:${w.id}:${x.id}`, onclick: () => openCard(x.id) }, `${x.name} · ${typeWord(x.type, room.els.get(x.id))}`), room.els.get(x.id))
+            : h('span', { class: 'chip el' }, !x.here ? `In another world · ${typeWord(x.type)}` : x.name === null ? `Missing · ${typeWord(x.type)}` : `${x.name} · ${typeWord(x.type, room.els.get(x.id))}`),
           // A Missing element or one in another world has no page here to open. The mark takes the element
           // the room holds, its own type and body, never the type a packet claims for it.
           x.here && x.name !== null && room.els.get(x.id)
-            ? workMarks.mark(waymarkPlan(world, room.els.get(x.id) as unknown as Record<string, unknown>, 'Untitled'), `work:${w.id}:${x.id}`) : null,
+            ? workMarks.mark(elementPlan(room.els.get(x.id)!, 'Untitled'), `work:${w.id}:${x.id}`) : null,
           x.reason ? h('span', { class: 'why' }, x.reason) : null))) : null,
         answers || hidden ? h('div', { class: 'm' }, [answers ? `${answers} answer${answers === 1 ? '' : 's'} in the room` : '',
           hidden ? (room.isHost ? 'Hidden from the room' : 'Hidden by the host: only you and the hosts see it') : ''].filter(Boolean).join(' · ')) : null,
@@ -2106,19 +2109,18 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
       const opens = !c.removed && room.cardable(c.id);
       return { c, who, ai, door: doorLine(c.el), fresh: isAfter(c.at, seenBefore), maker, opens, day: dayWords(c.at) };
     });
-    const key = JSON.stringify([rows.map(r => [r.c.id, r.c.name, r.c.at, r.c.removed, r.c.type, r.who, r.ai, r.door, r.fresh, r.maker, r.opens, r.day]), cardId]);
+    const key = JSON.stringify([rows.map(r => [r.c.id, r.c.name, r.c.at, r.c.removed, r.c.type, r.who, r.ai, r.door, r.fresh, r.maker, r.opens, r.day]), cardId, room.names]);
     if (key === changesKey) return;
     // An open fan-out (or its toast) holds the rebuild; the key stays old, so it runs once the fan-out settles.
     if (changeMarks.held()) return;
     changesKey = key;
     const focused = changeMarks.before();
     const focusedName = focusIn(changeList);
-    const world = { id: room.world.id, name: room.world.name };
     const items: HTMLElement[] = [];
     let lastDay = '';
     for (const { c, who, ai, door, fresh, maker, opens, day } of rows) {
       if (day !== lastDay) { items.push(h('li', { class: 'day', 'data-part': 'change-day' }, day)); lastDay = day; }
-      const kind = typeWord(c.type);
+      const kind = typeWord(c.type, c.el);
       const verb = c.removed ? 'removed' : c.made ? 'made' : 'changed';
       const said = [who ? `${verb} by ${who}` : verb, door ?? ''].filter(Boolean).join(' · ');
       const name = c.removed
@@ -2133,7 +2135,7 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
         h('span', { class: c.removed ? 'kb gone' : 'kb' }, kindBody(c.type, 24)),
         h('div', { class: 'mid' },
           h('div', { class: 'l1' }, name, fresh ? h('span', { class: 'chip on' }, 'New') : null,
-            !c.removed ? changeMarks.mark(waymarkPlan(world, { ...c.el, id: c.id, type: c.type, name: c.name ?? 'Untitled' }), `change:${c.id}`) : null,
+            !c.removed ? changeMarks.mark(elementPlan({ ...c.el, id: c.id, type: c.type, name: c.name ?? 'Untitled' }, 'Untitled'), `change:${c.id}`) : null,
             h('span', { class: 'tm' }, hhmm(c.at))),
           h('div', { class: 'l2' }, who ? seatBody(who, ai, false, 16) : null, h('span', { class: 'tx', 'data-part': 'change-by', title: said }, said)),
           maker ? h('div', { class: 'l3', 'data-part': 'change-made' }, h('span', { class: 'tx' }, `made by ${maker.who} ${maker.when}`)) : null)));

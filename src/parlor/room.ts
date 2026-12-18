@@ -4,7 +4,7 @@
  * result is shown at once and the feed brings the server's copy after.
  */
 
-import { OwApiError, OwNetworkError, OwPreconditionFailedError, isOpenWork, workStateOf, type OwMe, type OwMember, type OwV2Client, type OwWorldGraph } from '@onlyworlds/sdk';
+import { OwApiError, OwNetworkError, OwPreconditionFailedError, isOpenWork, workStateOf, type OwMe, type OwMember, type OwV2Client, type OwWorldGraph, type OwWorldMeta } from '@onlyworlds/sdk';
 import { cardable, type CardModel } from './element-card';
 import { RoomFeed, type Removal } from './feed';
 import { serialQueue } from './serial';
@@ -91,6 +91,8 @@ export class Room {
   role: RoomRole = 'watcher';
   /** What a host has hidden (the host still sees it, marked). */
   hidden = new Set<string>();
+  /** The World as served (its own type words, its time unit, its calendar); null when it could not be read. */
+  worldBody: OwWorldMeta | null = null;
   /** The sitting the room shows; null = the newest. */
   showSitting: string | null = null;
   /** The Charter the front door named when the room opened, or null. */
@@ -121,8 +123,10 @@ export class Room {
     // The world's Charter as the front door names it, read once here; the feed's read stands in where it names none.
     const door = (room.me as { front_door?: { charter?: unknown } }).front_door;
     room.charterAtOpen = typeof door?.charter === 'string' && door.charter ? door.charter : null;
+    const worldRead = room.loadWorld();
     await room.refreshRoster();
     await room.loadHidden();
+    await worldRead;
     room.feed.subscribe(room.rosterWatch);
     room.feed.subscribe(room.filesWatch);
     room.seedRemovals();
@@ -148,6 +152,7 @@ export class Room {
       this.feed.poke();
       void this.refreshRoster();
       void this.loadHidden();
+      void this.loadWorld();
       void this.files.read();
     }
   };
@@ -167,6 +172,21 @@ export class Room {
     } catch {
       // A guest may not read the roster: names fall back to Member Characters.
     }
+  }
+
+  /** The World's own row, which the changes feed never carries: read at the open and when the tab comes back. */
+  private async loadWorld(): Promise<void> {
+    try {
+      const next = await this.client.getWorld();
+      const moved = JSON.stringify(next?.x_names) !== JSON.stringify(this.names);
+      this.worldBody = next ?? null;
+      if (moved) this.feed.changed();
+    } catch { /* the room works without it: a type keeps its own word, a date its number */ }
+  }
+
+  /** The world's own words for the element types, or undefined. */
+  get names(): unknown {
+    return this.worldBody?.x_names;
   }
 
   private rosterAt = 0;
@@ -369,7 +389,7 @@ export class Room {
   card(id: string, o: { work?: readonly WorkItem[]; parts?: readonly DesignPart[]; rules?: boolean } = {}): CardModel | null {
     return parlorCard({
       els: this.els, graph: this.cardGraph(!!o.rules), keeper: this.isHost, hidden: this.hidden, id, worldId: this.world.id,
-      work: o.work ?? this.work(), walked: this.feed.walked, parts: o.parts ?? this.designs(),
+      work: o.work ?? this.work(), walked: this.feed.walked, parts: o.parts ?? this.designs(), names: this.names,
     });
   }
 

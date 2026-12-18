@@ -7,6 +7,7 @@
  */
 
 import '@onlyworlds/sdk/waymark.css';
+import '@onlyworlds/sdk/waymark-card.css';
 import './style.css';
 import { session, joinCodeIn, pinWasRefused, SignedOutElsewhere, type AccountWorld } from './parlor/session';
 import { isSignInCallback, startSignInCallback, takeResume, applySignInOutcome, type SignInOutcome } from './parlor/signin';
