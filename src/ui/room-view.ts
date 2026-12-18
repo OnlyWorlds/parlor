@@ -21,8 +21,8 @@ import { session } from '../parlor/session';
 import { elsewhereView } from './doors';
 import { WAYMARK_SETTLED, elementView, focusWaymark, markSet, waymarkFocusIn, waymarkPlan, waymarkSlot, waymarkOpenIn } from './waymark';
 import { afterPress } from './press';
-import { firstWords, markdown } from './md';
-import { OwNetworkError, fieldLabel, fileKindOf, isOpenWork, type OwWorldFileRow } from '@onlyworlds/sdk';
+import { firstWords, markdown, type MdDoor } from './md';
+import { OwNetworkError, fieldLabel, fileKindOf, isOpenWork, readOwHref, type OwWorldFileRow } from '@onlyworlds/sdk';
 import { ACCEPT as FILES_ACCEPT, MAX_PICKS, adderOf, pickRefusal, progressWords, sizeWords, type Pending } from '../parlor/files';
 
 /** A press refused before anything was sent, in the person's words. */
@@ -915,6 +915,22 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
     cardFields.clear();
     draw();
   }
+  /**
+   * The elements a text names by address, for this seat: pressed, `open` shows the card. Only one the room holds and this
+   * seat has a card for: a name that opens nothing stays text, and says nothing about what is kept from this reader.
+   */
+  const doorsTo = (open: (id: string) => void): MdDoor => ({
+    held: address => {
+      const id = readOwHref(address, x => room.els.has(x))?.heldId;
+      const el = id ? room.els.get(id) : undefined;
+      return id && el && room.cardable(id) ? { id, name: elName(el) } : null;
+    },
+    open,
+  });
+  const lineDoors = doorsTo(id => openCard(id));
+  const cardDoors = doorsTo(id => stepCard(id));
+  /** What the addresses in a text open now, for the key of a drawing that is kept between draws. */
+  const doorsIn = (text: string): Array<string | null> => (text.match(/ow:\/\/[^\s)>]+/g) ?? []).map(a => { const to = lineDoors.held(a); return to && `${to.id} ${to.name}`; });
   /** Close the card (× or Escape): drawCard gives focus back when the card or its opener held it, whatever closed it. */
   function closeCard(): void {
     cardId = null;
@@ -1289,7 +1305,7 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
           hiddenMine ? h('span', { class: 't' }, 'Hidden by the host: only you and the hosts see it') : null,
           replyBtn(l, name),
           room.isHost ? h('button', { class: 'act', type: 'button', 'data-focus': `hide:${l.id}`, onclick: () => hide(l.id, !hidden) }, hidden ? 'Unhide' : 'Hide this line') : null),
-        l.text ? markdown(l.text, 'txt', {}, `line:${l.id}`) : null,
+        l.text ? markdown(l.text, 'txt', {}, `line:${l.id}`, lineDoors) : null,
         onParts.length ? h('div', { class: 'on', 'data-part': 'line-on' }, h('span', { class: 't' }, 'answering'), onParts) : null,
         fileBlock(l.id, l.by)));
   }
@@ -1333,7 +1349,7 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
     const presses = (id: string): boolean => linkPresses(id, x => room.cardable(x));
     const links = model.groups.flatMap(g => g.links.map(l => ({ g, l, presses: presses(l.id) })));
     const text = cardWords(el);
-    const key = JSON.stringify([model, text, [...cardFields], cardMore, whole, links.map(x => x.presses)]);
+    const key = JSON.stringify([model, text, [...cardFields], cardMore, whole, links.map(x => x.presses), doorsIn(text)]);
     if (key === cardKey) return;
     // An open fan-out of the card's mark holds the rebuild; it runs once the fan-out settles (WAYMARK_SETTLED).
     if (cardDoor && cardDoor.held()) return;
@@ -1352,7 +1368,7 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
     const q = model.questions;
     const said = questionWords(q);
     // The words drawn as Markdown, folded to the first of them; the house rules are read whole.
-    const words = text ? markdown(text, `card-text${whole ? ' whole' : ''}`, { 'data-part': 'card-text' }, `card:${model.id}`) : null;
+    const words = text ? markdown(text, `card-text${whole ? ' whole' : ''}`, { 'data-part': 'card-text' }, `card:${model.id}`, cardDoors) : null;
     const wordsMore = !!words && !whole && firstWords(words, !cardMore);
     const more = moreQuestions(q.items.length);
     const nb = (x: { g: CardGroup; l: CardGroup['links'][number]; presses: boolean }) => {
@@ -1525,7 +1541,7 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
     const start = storyStart(l.text);
     const story = r.state === 'completed'
       ? [h('div', null, fold('The report as written'))]
-      : [markdown(start.cut ? start.text : l.text, 'txt', { 'data-part': 'report-story' }, `story:${l.id}`), start.cut ? h('div', null, fold('Show all')) : null];
+      : [markdown(start.cut ? start.text : l.text, 'txt', { 'data-part': 'report-story' }, `story:${l.id}`, lineDoors), start.cut ? h('div', null, fold('Show all')) : null];
     return h('div', { class: `line report${ai ? ' ai' : ''}${hidden || hiddenMine ? ' hidden' : ''}`, 'data-report': r.state },
       seatBody(name, ai, false, 26),
       h('div', null,
@@ -1547,7 +1563,7 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
           // Not on a proposed report: a keeper's step 2 over a proposal would read as settling it, and nothing rules that.
           room.isKeeper && r.state === 'handed in' && !hidden && !r.proposed ? h('button', { class: 'act', type: 'button', 'data-act': 'complete', 'data-focus': `complete:${l.id}`, onclick: () => openComplete(l, r) }, 'Complete this report') : null),
         r.title ? h('div', { class: 'report-title' }, r.title) : null,
-        r.description.trim() ? markdown(r.description, 'txt', { 'data-part': 'report-description' }, `said:${l.id}`) : null,
+        r.description.trim() ? markdown(r.description, 'txt', { 'data-part': 'report-description' }, `said:${l.id}`, lineDoors) : null,
         r.proposed ? h('p', { class: 'sys', 'data-part': 'report-proposed-line' }, 'Proposed and not yet reviewed: this report, and any change it names, is not part of the world until a keeper accepts it.') : null,
         r.state === 'handed in' && !r.proposed ? h('p', { class: 'sys' }, 'Not completed yet: a host reads it next.') : null,
         r.state === 'completed'
@@ -1602,7 +1618,7 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
     const name = room.name(l.by);
     // The lines under the open card are out of reach: no covered Reply or Fold takes a key press.
     lines.inert = true;
-    const key = JSON.stringify([l.id, r.state, r.title, l.text, name, l.at]);
+    const key = JSON.stringify([l.id, r.state, r.title, l.text, name, l.at, doorsIn(l.text)]);
     if (key === reportCardKey) return;
     reportCardKey = key;
     const focused = focusIn(reportCard);
@@ -1612,7 +1628,7 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
         h('div', { class: 'ttl-words' }, h('h2', { tabindex: '-1' }, r.title || 'Report'),
           h('div', { class: 'kind' }, [name, hhmm(l.at), r.state === 'completed' ? 'the report as written' : `Report · ${r.state === 'other' ? (r.word || 'report') : r.state}`].filter(Boolean).join(' · '))),
         foldBtn('top')),
-      markdown(l.text, 'txt repcard-story', { 'data-part': 'report-open-story', tabindex: '0', 'aria-label': 'The whole report' }, `open:${l.id}`),
+      markdown(l.text, 'txt repcard-story', { 'data-part': 'report-open-story', tabindex: '0', 'aria-label': 'The whole report' }, `open:${l.id}`, lineDoors),
       h('div', { class: 'repcard-foot' }, foldBtn('bottom')));
     reportCard.hidden = false;
     refocus(reportCard, focused);

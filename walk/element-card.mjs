@@ -419,6 +419,47 @@ async function walk(engine, tag) {
     const talk = await page.evaluate(([a, b]) => ({ deep: document.querySelector(`[data-line="${a}"] .txt`)?.textContent.length ?? 0, after: document.querySelector(`[data-line="${b}"] .txt strong`)?.textContent ?? '' }), [deep.id, plainLine.id]);
     check(tag, talk.deep > 0 && talk.after === 'after', `a line nested ${DEEP} deep takes no other line with it (${JSON.stringify(talk)})`);
 
+    // 11h. An element a line names by its address opens its card from the line; what this seat is not served stays words.
+    const NAMER = id('e0000000', 4), MENTION = id('a0000000', 9);
+    const namer = { id: NAMER, type: 'Narrative', name: 'Names', supertype: 'Message', x_room_of: WORLD, narrator: ME, created_by: 'm-1', created_at: at(43),
+      story: `Ask **[the keeper](ow://character/${ADA})** or [](ow://character/${BO}), not [someone else](ow://character/${HID}) at [the site](https://a.b/).` };
+    const mention = { id: MENTION, type: 'Location', name: 'The steps', description: `Swept by [Bo](ow://character/${BO}).`, created_at: at(44), updated_at: at(44) };
+    setWorld([...world(), namer, mention]);
+    await fresh();
+    await toRoom();
+    const said = page.locator(`[data-line="${NAMER}"] .txt`);
+    await said.waitFor({ timeout: 8000 });
+    const names = () => said.locator('[role="button"]').evaluateAll(els => els.map(e => `${e.textContent}=${e.getAttribute('title')}`).join(' | '));
+    check(tag, (await names()) === 'the keeper=Ada | Bo=Bo', `a line's named elements are presses, each saying which it opens ("${await names()}")`);
+    check(tag, (await said.innerText()) === 'Ask the keeper or Bo, not someone else at the site.', `an element not served to this seat stays its words ("${await said.innerText()}")`);
+    check(tag, (await said.locator('a').count()) === 1, 'a web link beside them is still a link');
+    const keeperName = said.locator('[role="button"]').first();
+    await press(keeperName);
+    check(tag, await headingIs('Ada'), 'a press on a name in a line opens its card');
+    await shot('11h-line');
+    await page.keyboard.press('Escape');
+    await settle(150);
+    check(tag, !(await cardOpen()) && (await focusKey()) === `md:line:${NAMER}:${ADA}#0`, `Escape closes it, the focus back on the name (${await focusKey()})`);
+    for (const key of ['Enter', ' ']) {
+      await focus(keeperName);
+      await page.keyboard.press(key);
+      await settle(150);
+      check(tag, await headingIs('Ada'), `${key === ' ' ? 'Space' : key} on the name opens it too`);
+      await page.keyboard.press('Escape');
+      await settle(400);
+    }
+    setWorld([...world().map(e => (e.id === BO ? { ...e, name: 'Bosun Bo', updated_at: at(45) } : e)), namer, mention]);
+    await said.locator('[role="button"]', { hasText: 'Bosun Bo' }).waitFor({ timeout: 9000 }).catch(() => {});
+    check(tag, (await names()) === 'the keeper=Ada | Bosun Bo=Bosun Bo', `a renamed element reads by its new name in the line ("${await names()}")`);
+    await toPanel();
+    await page.locator('.wtabs [data-tab="changes"]').click();
+    await openFromChanges(MENTION);
+    await press(card.locator('[data-part="card-text"] [role="button"]'));
+    await settle(150);
+    check(tag, await headingIs('Bosun Bo') && (await focusKey()) === 'card:h', 'a name in a card\'s words steps the card to it, the focus on its heading');
+    await page.keyboard.press('Escape');
+    setWorld(world({ pier: true }));
+
     // 11f. A World that could not be read: View still stands, the date its number.
     keel.world = null;
     await fresh();

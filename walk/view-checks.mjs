@@ -6,7 +6,7 @@
 
 /** What a card's parts must read as, wherever the mark stands. */
 const TYPE = {
-  '.ow-waymark__card-name': { fontSize: '16px', fontWeight: '600', textTransform: 'none', letterSpacing: 'normal', marginTop: '0px' },
+  '.ow-waymark__card-name': { fontSize: '16px', fontWeight: '700', textTransform: 'none', letterSpacing: 'normal', marginTop: '0px' },
   '.ow-waymark__card-label': { fontSize: '12px', fontWeight: '400', textTransform: 'none', letterSpacing: 'normal' },
   '.ow-waymark__card-value': { fontSize: '14px', fontWeight: '400', textTransform: 'none', textAlign: 'left', marginLeft: '0px' },
   '.ow-waymark__card-text': { fontSize: '14px', fontWeight: '400', textTransform: 'none' },
@@ -15,9 +15,9 @@ const TYPE = {
 /** What a text drawn as Markdown may hold, put into every card so that each place's own rules for these meet it. */
 const SAMPLE = '<h3>One</h3><h4>Two</h4><h5>Three</h5><p>Words</p><ul><li>Item</li></ul>';
 const DRAWN = {
-  h3: { fontSize: '15px', fontWeight: '600', marginTop: '12px', marginBottom: '4px' },
-  h4: { fontSize: '15px', fontWeight: '600', marginTop: '12px', marginBottom: '4px' },
-  h5: { fontSize: '14px', fontWeight: '600', marginTop: '12px', marginBottom: '4px' },
+  h3: { fontSize: '15px', fontWeight: '700', marginTop: '12px', marginBottom: '4px' },
+  h4: { fontSize: '15px', fontWeight: '700', marginTop: '12px', marginBottom: '4px' },
+  h5: { fontSize: '14px', fontWeight: '700', marginTop: '12px', marginBottom: '4px' },
   p: { fontSize: '14px', fontWeight: '400', marginTop: '0px', marginBottom: '8px', whiteSpace: 'pre-line' },
   ul: { fontSize: '14px', marginBottom: '8px', paddingLeft: '20px', listStyleType: 'disc', display: 'block' },
   li: { fontSize: '14px', marginBottom: '2px', paddingTop: '0px', borderTopWidth: '0px', display: 'list-item' },
