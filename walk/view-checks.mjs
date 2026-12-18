@@ -1,7 +1,7 @@
 // View on the OnlyWorlds mark: the first row of a mark's fan-out folds the element's card out in its place (the SDK's
 // `waymarkCard`). A census over whatever view is on screen: every mark a press can reach is opened, its View row read,
 // and the card it opens read as a person meets it: whole inside the window, nothing over it, its type its own and not
-// the part's it stands in, the focus on its name, and Escape back on the mark with what it stands in still open.
+// the part's it stands in, on a desk at its mark and never a sheet, the focus on its name, and Escape back on the mark with what it stands in still open.
 // Run from element-card.mjs. FRAMES=<dir> keeps a picture of each card.
 
 /** What a card's parts must read as, wherever the mark stands. */
@@ -112,7 +112,7 @@ export async function viewCensus({ page, tag, check, where, phone, seen }) {
       return {
         open: true, said: [...c.querySelectorAll('.ow-waymark__card-head > .ow-waymark__card-muted')].map(n => n.textContent), name: head?.querySelector('bdi')?.textContent ?? '', focused: document.activeElement === head,
         box: [b.left, b.top, b.right, b.bottom].map(Math.round), inside: b.left >= -1 && b.top >= -1 && b.right <= vw + 1 && b.bottom <= vh + 1, win: [vw, vh],
-        covered, type: [...new Set(type)], wide: [...new Set(wide)], expanded: s.querySelector('.ow-waymark__mark').getAttribute('aria-expanded'),
+        covered, sheet: !!c.closest('.ow-waymark--sheet'), type: [...new Set(type)], wide: [...new Set(wide)], expanded: s.querySelector('.ow-waymark__mark').getAttribute('aria-expanded'),
       };
     }, { want: TYPE, sample: SAMPLE, drawn: DRAWN });
     if (frames) await page.screenshot({ path: `${frames}/${tag.replace(' ', '-')}-view-${key.replace(/[^a-z0-9]+/gi, '_').slice(0, 70)}.png` }).catch(() => {});
@@ -120,6 +120,8 @@ export async function viewCensus({ page, tag, check, where, phone, seen }) {
     said.set(key, r.said);
     const say = [];
     if (!r.inside) say.push(`outside the window ${JSON.stringify(r.box)} of ${JSON.stringify(r.win)}`);
+    // On a desk the card stands at its mark in its own width, however narrow the part around the mark.
+    if (!phone && (r.sheet || r.box[2] - r.box[0] > 460)) say.push(`a sheet on a desk (${r.box[2] - r.box[0]} px wide)`);
     if (r.covered.length) say.push(`covered at ${r.covered.join(' ; ')}`);
     if (r.type.length) say.push(`type: ${r.type.join(', ')}`);
     if (r.wide.length) say.push(`past its side: ${r.wide.join(', ')}`);
