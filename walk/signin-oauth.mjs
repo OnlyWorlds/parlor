@@ -82,7 +82,10 @@ async function walk(engine, tag) {
   const button = () => page.locator('[data-action="signin-onlyworlds"]');
   // A new document with empty storage (a hash-only goto would keep the page and its session).
   const fresh = async url => {
-    await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
+    // The sign-in's return can still be loading its page: in WebKit the clear then meets a destroyed context, so it
+    // waits for the load and clears again.
+    const clear = () => page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
+    await clear().catch(async () => { await page.waitForLoadState('load'); await clear(); });
     await page.goto('about:blank');
     await page.goto(url);
   };
