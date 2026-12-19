@@ -2184,6 +2184,15 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
   // A fan-out that settled lets its panel's held rebuild run.
   const onSettled = (): void => redraw();
   root.addEventListener(WAYMARK_SETTLED, onSettled);
+  // Safari gives no focus to a control a mouse presses: the room gives it, before the press's own handler runs, so a
+  // card knows what opened it and gives the focus back there, as in every other browser.
+  const onPressFocus = (e: MouseEvent): void => {
+    const t = e.target instanceof Element ? e.target.closest('button, [role="button"][tabindex], a[href]') : null;
+    if (t instanceof HTMLElement || t instanceof SVGElement) {
+      if (t !== document.activeElement && !t.contains(document.activeElement)) t.focus({ preventScroll: true });
+    }
+  };
+  root.addEventListener('click', onPressFocus, true);
   const off = room.feed.subscribe(redraw);
   draw();
   function leave(): void {
@@ -2195,6 +2204,7 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
     designMarks.dispose();
     off();
     root.removeEventListener(WAYMARK_SETTLED, onSettled);
+    root.removeEventListener('click', onPressFocus, true);
     workMarks.dispose();
     changeMarks.dispose();
     worldMark.dispose();
