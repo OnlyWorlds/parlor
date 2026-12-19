@@ -2187,7 +2187,13 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
   // Safari gives no focus to a control a mouse presses: the room gives it, before the press's own handler runs, so a
   // card knows what opened it and gives the focus back there, as in every other browser.
   const onPressFocus = (e: MouseEvent): void => {
-    const t = e.target instanceof Element ? e.target.closest('button, [role="button"][tabindex], a[href]') : null;
+    // Only a person's press: a script's click (a download's link) never moves the focus.
+    if (!e.isTrusted) return;
+    const el = e.target instanceof Element ? e.target : null;
+    // A choice pressed by its words: the choice takes the focus, as a press on the choice itself.
+    const held = el?.closest('label')?.control;
+    const choice = held instanceof HTMLInputElement && (held.type === 'radio' || held.type === 'checkbox') ? held : null;
+    const t: Element | null = choice ?? el?.closest('button, [role="button"][tabindex], a[href], input[type="radio"], input[type="checkbox"]') ?? null;
     if (t instanceof HTMLElement || t instanceof SVGElement) {
       if (t !== document.activeElement && !t.contains(document.activeElement)) t.focus({ preventScroll: true });
     }
