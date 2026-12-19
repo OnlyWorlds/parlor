@@ -3,8 +3,8 @@
 // OnlyWorlds server, and only these: GET /account/worlds, GET /me, GET /world, GET /changes (the walk from zero, and the
 // head); every other door answers 404 (the roster, the hidden list and the world's files: the room reads without them). The page starts
 // signed in with a world key, as after a reload. What it cannot see: real keel (a live walk).
-//   npm run build && node walk/element-card.mjs [chromium|firefox] [phone]        DIST=<dir> for a control
-import { chromium, firefox, devices } from '@playwright/test';
+//   npm run build && node walk/element-card.mjs [chromium|firefox|webkit] [phone]        DIST=<dir> for a control
+import { chromium, firefox, webkit, devices } from '@playwright/test';
 import { hostFor } from './host.mjs';
 import { openView, viewCensus } from './view-checks.mjs';
 
@@ -134,7 +134,11 @@ async function walk(engine, tag) {
   const toRoom = async () => { if (phone) await page.locator('nav.mtabs button', { hasText: 'Room' }).click(); };
   const changes = async () => { await toPanel(); await page.locator('.wtabs [data-tab="changes"]').click(); await page.locator(`[data-change="${ADA}"]`).waitFor({ timeout: 8000 }); };
   // A press or a focus on what an older build may not draw (a control) fails its check, never the whole walk.
-  const press = loc => loc.click({ timeout: 5000 }).catch(() => {});
+  // Playwright's WebKit measures an SVG <text> at its <svg>'s corner and refuses the click there: press where the page draws it.
+  const press = loc => loc.click({ timeout: 5000 }).catch(async () => {
+    const at = await loc.evaluate((t) => { const r = t.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }).catch(() => null);
+    if (at) await page.mouse.click(at[0], at[1]);
+  });
   const focus = loc => loc.focus({ timeout: 5000 }).catch(() => {});
   const openFromChanges = async (el) => { await press(page.locator(`[data-change="${el}"] button.nm`)); await card.waitFor({ state: 'visible', timeout: 5000 }).catch(() => {}); };
   /** Tab from where focus is until it reaches the control keyed `key` (at most 16 presses). */
@@ -492,7 +496,7 @@ async function walk(engine, tag) {
   await browser.close();
 }
 
-for (const [engine, tag] of [[chromium, 'chromium'], [firefox, 'firefox']]) {
+for (const [engine, tag] of [[chromium, 'chromium'], [firefox, 'firefox'], [webkit, 'webkit']]) {
   if (only && only !== 'phone' && only !== tag) continue;
   await walk(engine, phone ? `${tag} phone` : tag).catch(e => { failures++; firstFail ??= `aborted: ${e.message.split('\n')[0]}`; console.log(`[${tag}] ABORT ${e.message.split('\n')[0]}`); });
 }

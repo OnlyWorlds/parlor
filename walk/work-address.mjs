@@ -3,8 +3,8 @@
 // the OnlyWorlds server, and only these: GET /account/worlds, GET /me, GET /changes (the walk from zero, and the head), POST /narrative (a line sent);
 // every other door answers 404 (the roster and the world's files: the room reads without them). The page starts signed
 // in with a world key, as after a reload. What it cannot see: real keel (a live walk).
-//   npm run build && node walk/work-address.mjs [chromium|firefox] [phone]        DIST=<dir> for a control
-import { chromium, firefox, devices } from '@playwright/test';
+//   npm run build && node walk/work-address.mjs [chromium|firefox|webkit] [phone]        DIST=<dir> for a control
+import { chromium, firefox, webkit, devices } from '@playwright/test';
 import { hostFor } from './host.mjs';
 
 const DIST = process.env.DIST ?? 'dist';
@@ -280,7 +280,7 @@ async function walk(engine, tag) {
   await browser.close();
 }
 
-for (const [engine, tag] of [[chromium, 'chromium'], [firefox, 'firefox']]) {
+for (const [engine, tag] of [[chromium, 'chromium'], [firefox, 'firefox'], [webkit, 'webkit']]) {
   if (only && only !== 'phone' && only !== tag) continue;
   await walk(engine, phone ? `${tag} phone` : tag).catch(e => { failures++; firstFail ??= `aborted: ${e.message.split('\n')[0]}`; console.log(`[${tag}] ABORT ${e.message.split('\n')[0]}`); });
 }

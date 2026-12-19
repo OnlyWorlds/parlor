@@ -4,8 +4,8 @@
 // keel's /signin/authorize (a hop back with a code and the SDK's state, or keel's Cancel),
 // /api/v2/auth/token (the verifier's S256 must equal the challenge) and the account's calls. What it
 // cannot see: Pages' own rules (Boss's preview read) and real keel (the live walk).
-//   npm run build && node walk/signin-oauth.mjs [chromium|firefox]        DIST=<dir> for a control
-import { chromium, firefox } from '@playwright/test';
+//   npm run build && node walk/signin-oauth.mjs [chromium|firefox|webkit]        DIST=<dir> for a control
+import { chromium, firefox, webkit } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { hostFor } from './host.mjs';
 
@@ -241,7 +241,7 @@ async function walk(engine, tag) {
   await browser.close();
 }
 
-for (const [engine, tag] of [[chromium, 'chromium'], [firefox, 'firefox']]) {
+for (const [engine, tag] of [[chromium, 'chromium'], [firefox, 'firefox'], [webkit, 'webkit']]) {
   if (only && only !== tag) continue;
   await walk(engine, tag).catch(e => { failures++; firstFail ??= `aborted: ${e.message.split('\n')[0]}`; console.log(`[${tag}] ABORT ${e.message.split('\n')[0]}`); });
 }
