@@ -77,6 +77,11 @@ export const SUPERTYPE = {
 
 /** The room profile's mark: the world's id for a world's parlor, the sitting's for a workshop. */
 export const ROOM_MARK = 'x_room_of';
+/**
+ * The mark's one value that is no id: a message sent from one Character to another, or to everyone, outside the
+ * parlor (OnlyWorlds' messages route). The mark keeps it out of a lore view and from strangers; it is mail, never talk.
+ */
+export const LETTER = 'letter';
 /** The room profile's second field, on a Take only: the work item's id (no Relation field links a Relation). */
 export const ROOM_ITEM = 'x_room_item';
 
@@ -115,6 +120,11 @@ export function ofRoom(els: Iterable<El>, roomOf: string): El[] {
   const out: El[] = [];
   for (const el of els) if (el[ROOM_MARK] === roomOf) out.push(el);
   return out;
+}
+
+/** A line said in the room: the Message pair and the mark, and no letter. */
+function isTalk(el: El): boolean {
+  return el[ROOM_MARK] !== LETTER && isA(el, 'narrative', SUPERTYPE.line);
 }
 
 /** A room element of this pair: the SDK's isRoomElement (pair and mark), and this shape's own pair. */
@@ -173,7 +183,7 @@ export function readLinesAsGiven(els: Iterable<El>): Line[] {
   const out: Line[] = [];
   for (const el of els) {
     const report = isA(el, 'narrative', SUPERTYPE.report);
-    if (!report && !isA(el, 'narrative', SUPERTYPE.line)) continue;
+    if (!report && !isTalk(el)) continue;
     out.push({
       id: el.id,
       // A line's body is its `story` (the message profile); a line written before that kept it in
@@ -225,7 +235,7 @@ export function hangsOf(els: Iterable<El>): Map<string, readonly Hang[]> {
   const lines: string[] = [];
   for (const el of held.values()) {
     if (isA(el, 'narrative', SUPERTYPE.board)) { gives.set(el.id, [{ type: 'board', id: el.id }]); continue; }
-    if (!isA(el, 'narrative', SUPERTYPE.line)) continue;
+    if (!isTalk(el)) continue;
     lines.push(el.id);
     const own: Hang[] = [];
     // Each work item once, though `relations` name it twice (the SDK's talksOf already gives each part once).
