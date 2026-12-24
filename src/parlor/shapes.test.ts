@@ -7,10 +7,11 @@ import {
   readWork, addressOf, newWorkItem, isPickable, readChanges, readTakes, newTake, deletableTakes, ROOM_ITEM,
   newReport, reportName, localDay, REPORT_ANSWERS, storyStart, saidIn, consequenceLine,
   unmarkedCharters, writtenId, completionPatch, maySetDone, answeredWord, isReportPickable, NARRATIVE_LINKS, NOTHING_CHANGED, foldName,
+  LETTER,
 } from './shapes';
 import { questionTargets } from './element-card';
 import { workOf } from '@onlyworlds/sdk';
-// schema-dist's room profile (v0.34.1-dist.136, profiles/room.fixture.json, copied whole).
+// schema-dist's room profile (v0.34.1-dist.172, profiles/room.fixture.json, copied whole).
 import fixture from './fixtures/room.fixture.json';
 // schema-dist's report lines (v0.34.1-dist.129, profiles/report-lines.fixture.json): its world reads every line here.
 import reportLines from './fixtures/report-lines.fixture.json';
@@ -347,8 +348,11 @@ describe('the room mark (schema-dist profiles/room.md)', () => {
         + readSittings(one).length + readMemberCharacters(one).size;
       // The pair folded as the profile folds it (a long s folds to s), as the readers fold it.
       const pair = `${foldName(body.type)}/${foldName(body.supertype)}`;
-      expect({ case: c.name, taken: taken > 0 }).toEqual({ case: c.name, taken: c.in_room && read.has(pair) });
+      // A letter is a room element, and mail: whether it is a line in a room's talk the page leaves open, and here it is none.
+      const letter = body[ROOM_MARK] === LETTER;
+      expect({ case: c.name, taken: taken > 0 }).toEqual({ case: c.name, taken: c.in_room && read.has(pair) && !letter });
     }
+    expect(fixture.cases.filter(c => (c.element as Record<string, unknown> | null)?.[ROOM_MARK] === LETTER).map(c => c.name)).toEqual(['mark-letter']);
   });
 
   it("a sitting's specs, hearts and votes are those it marked; before any sitting, the world's", () => {
