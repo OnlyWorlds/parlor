@@ -1,5 +1,5 @@
 /**
- * The room profile's `hang_cases` (schema-dist v0.34.1-dist.172, `fixtures/room.fixture.json`, its bytes as released,
+ * The room profile's `hang_cases` (schema-dist v0.34.1-dist.173, `fixtures/room.fixture.json`, its bytes as released,
  * checked by sha256 below): what a line in a world's room hangs on, and the sitting it was said in. Each case's elements
  * go into a Room as its feed, and every answer is read through the parlor's own readers, the ones its screens draw:
  * a line's talks are the ids whose `Room.answers` holds it (and `Room.answerCounts` counts it), each typed as the room
@@ -28,7 +28,7 @@ import { hangsOf, linesOfSitting, readLines, type El } from './shapes';
 import room from './fixtures/room.fixture.json';
 import message from './fixtures/message.fixture.json';
 
-const SHA256 = '7a10529f8b99330b9faf0e86494cb8abf1a2af15c33829531607895d17514cca';
+const SHA256 = 'deca24150bb0ff661b6f9f8838153b5479cbeb2f33bf18e5b0f40b25fc86cafc';
 
 type Any = Record<string, unknown>;
 type Talk = { type: string; id: string };
@@ -94,8 +94,8 @@ function sittingsBy(r: Room): Map<string, string[]> {
 
 const keys = (ts: readonly Talk[]) => [...new Set(ts.map(t => `${t.type}|${t.id}`))].sort();
 
-describe('the room fixture (serial 172)', () => {
-  it('is vendored as released, with its 26 hang cases', async () => {
+describe('the room fixture (serial 173)', () => {
+  it('is vendored as released, with its 30 hang cases', async () => {
     // Node's own modules by a specifier the type check does not resolve: the app's types carry no Node.
     const fsName = 'node:fs';
     const cryptoName = 'node:crypto';
@@ -105,7 +105,7 @@ describe('the room fixture (serial 172)', () => {
     };
     const bytes = readFileSync(new URL('./fixtures/room.fixture.json', import.meta.url));
     expect(createHash('sha256').update(bytes).digest('hex')).toBe(SHA256);
-    expect(CASES).toHaveLength(26);
+    expect(CASES).toHaveLength(30);
   });
 });
 
