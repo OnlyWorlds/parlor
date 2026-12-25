@@ -107,7 +107,8 @@ export function signInView(root: HTMLElement, preview: OwJoinPreview | null, onI
         ? h('p', null, 'This invite link did not open: it may be used or out of date. If you joined with it before, sign in and your parlor is there. Otherwise ask the host for a new link.')
         : h('p', null, 'A room on a world, where people and their AI meet, talk, and build. Sign in with your OnlyWorlds account.'),
     ];
-  clear(root, h('div', { class: 'center' }, h('div', { class: 'land' }, h('div', { class: 'brand' }, 'PARLOR'), ...head, problem, entryRow, ...owNote, form)));
+  clear(root, h('div', { class: 'center' }, h('div', { class: 'land' }, h('div', { class: 'brand' }, 'PARLOR'), ...head, problem, entryRow, ...owNote, form,
+    h('p', { class: 'sys licences' }, h('a', { href: '/licenses.txt', target: '_blank', rel: 'noopener' }, 'Licences of the code and fonts the Parlor uses')))));
   if (opts.openForm) {
     // "Use another account": the button would bring back the account just declined (the gate's G8).
     entryRow.hidden = true;

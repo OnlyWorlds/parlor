@@ -43,7 +43,7 @@ A local copy signs in with your OnlyWorlds email and password. The "Sign in with
 
 ## Licence and contributions
 
-The code is MIT (`LICENSE`). The OnlyWorlds name, the logo and the look are not: see `NOTICE`, and give a fork its own name.
+The code is MIT (`LICENSE`). The built page carries the licences of the work of others in it: `licenses.txt`, written by the build. The OnlyWorlds name, the logo and the look are not: see `NOTICE`, and give a fork its own name.
 
 Issues are welcome: a bug, a wrong word, something you could not do. A small fix as a pull request is usually taken as is; for a change to how the parlor works, open an issue first, since it may already be planned. A reply can take a few days. The [code of conduct](https://github.com/OnlyWorlds/OnlyWorlds/blob/main/CODE_OF_CONDUCT.md) says what we ask and what you can expect. Security reports: `SECURITY.md`.
 
