@@ -11,7 +11,7 @@ import {
 } from './shapes';
 import { questionTargets } from './element-card';
 import { workOf } from '@onlyworlds/sdk';
-// schema-dist's room profile (v0.34.1-dist.173, profiles/room.fixture.json, copied whole).
+// schema-dist's room profile (v0.34.1-dist.176, profiles/room.fixture.json, copied whole).
 import fixture from './fixtures/room.fixture.json';
 // schema-dist's report lines (v0.34.1-dist.129, profiles/report-lines.fixture.json): its world reads every line here.
 import reportLines from './fixtures/report-lines.fixture.json';
