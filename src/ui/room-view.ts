@@ -1227,7 +1227,7 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
           ? session.readOnlyBecause(room.world.id) === 'no-pin'
             ? 'You can read this room. To write in it, your account needs a PIN: set one on onlyworlds.com under Account settings, then open the room again.'
             : 'You can read this room. Opening it again may let you write: your role here changed, or OnlyWorlds did not give this browser a key to write with this time.'
-          : 'You can read this room. To write here, ask the host to make you a contributor: they change your role on onlyworlds.com, under this world\'s Access. Then open the room again.'));
+          : 'You can read this room. To write here, ask the host to make you a contributor: they change your role on onlyworlds.com, under this world\'s Members and keys. Then open the room again.'));
     }
     // No PIN kept: the PIN card above the talk, the name card behind it (its save would be refused). The
     // composer stays where it is: a line sent before the PIN is refused with a sentence that points at the card.
@@ -1518,8 +1518,8 @@ export function roomView(root: HTMLElement, room: Room, onLeave: () => void, sig
       // The owner lets people in on onlyworlds.com; the room says where, and which role writes here.
       room.world.role === 'owner'
         ? h('p', { class: 'sys let-in', 'data-part': 'let-in' },
-          h('a', { href: `https://www.onlyworlds.com/account/worlds/${encodeURIComponent(room.world.id)}#access`, target: '_blank', rel: 'noopener' }, 'Let someone in'),
-          ' on onlyworlds.com, under this world\'s Access. Choose contributor for someone who should write here: a guest can only read.')
+          h('a', { href: `https://www.onlyworlds.com/account/worlds/${encodeURIComponent(room.world.id)}/share`, target: '_blank', rel: 'noopener' }, 'Invite someone'),
+          ' on onlyworlds.com, under this world\'s Share. Choose contributor for someone who should write here: a guest can only read.')
         : null,
     );
     refocus(crewList, focused);
