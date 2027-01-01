@@ -36,6 +36,8 @@ button.chip{cursor:pointer}
 .md>*{margin:0}.md>*+*{margin-top:6px}
 .md h3,.md h4,.md h5,.md h6{font-size:1em;font-weight:600}.md h3{font-size:1.08em}
 .md ul,.md ol{padding-left:20px}.md blockquote{border-left:2px solid var(--line);padding-left:10px;color:var(--muted)}
+/* What is indented under a point stays in it, as close as the blocks of a text are; without this it has the browser's own margins, a quote 40px in. */
+.md li>:is(p,pre,blockquote,.atlas-md-table,h3,h4,h5,h6){margin:6px 0 0}
 .md code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.92em}
 .md pre{overflow-x:auto;white-space:pre}.md hr{border:0;border-top:1px solid var(--line)}
 .md .atlas-md-table{overflow-x:auto;max-width:100%}.md table{border-collapse:collapse;font-size:.92em}
